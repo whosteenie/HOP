@@ -3,6 +3,7 @@
     "rootNamespace": "Tests.PlayMode",
     "references": [
         "Game",
+        "Unity.Collections",
         "Unity.Netcode.Runtime",
         "Unity.Networking.Transport"
     ],
