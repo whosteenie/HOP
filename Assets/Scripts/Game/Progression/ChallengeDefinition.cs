@@ -3,20 +3,32 @@ using UnityEngine.Serialization;
 
 namespace Game.Progression {
     public enum ChallengeType {
-        Kill,
-        Win,
-        Damage,
-        PlayTime,
-        SpeedKill,
-        AerialKill,
-        WallRunChain,
-        TagCount,
-        HopballDissolve,
-        MatchAvgSpeed,
-        WeaponKill,
-        KillStreak,
-        MatchesPlayed,
-        Placement
+        // Persisted in Unity assets. Retired ID 4 (HypeRank) must stay reserved.
+        Kill = 0,
+        Win = 1,
+        Damage = 2,
+        PlayTime = 3,
+        SpeedKill = 5,
+        AerialKill = 6,
+        WallRunChain = 7,
+        TagCount = 8,
+        HopballDissolve = 9,
+        MatchAvgSpeed = 10,
+        WeaponKill = 11,
+        KillStreak = 12,
+        MatchesPlayed = 13,
+        Placement = 14
+    }
+
+    public static class ChallengeRules {
+        public static bool CountsForPlacement(int placement, int top) => placement > 0 && placement <= top;
+
+        public static int NextProgress(ChallengeType type, int current, int amount, int target) {
+            var next = type is ChallengeType.WallRunChain or ChallengeType.KillStreak
+                ? System.Math.Max(current, amount)
+                : current + amount;
+            return System.Math.Min(next, target);
+        }
     }
 
     [CreateAssetMenu(fileName = "NewChallenge", menuName = "HOP/Progression/Challenge Definition")]

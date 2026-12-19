@@ -6,6 +6,7 @@ namespace Network.Contracts {
     /// Implemented by SessionManager.
     /// </summary>
     public interface IPrivateMatchHostActions {
+        UniTask<bool> VerifyPartyRosterAsync();
         UniTask PreFadePrivateHostAsync();
         UniTask<string> CreateDaSessionAsync(int maxPlayers, bool isPrivateMatch, string contextLabel);
         UniTask CreatePrivateMatchLobbyAsync(string mode, int maxPlayers, string joinCode, string expectedPlayerIdsCsv);

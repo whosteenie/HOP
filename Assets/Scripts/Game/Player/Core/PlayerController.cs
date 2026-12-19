@@ -458,6 +458,52 @@ namespace Game.Player.Core {
             TryBindStateSubscriptions();
             UpdateMaterialFromNetwork();
             _spawnPresentation.HandleNetworkSpawnPresentation();
+            StartCoroutine(VerifySpawnPresentation(++_presentationGeneration));
+        }
+
+        private int _presentationGeneration;
+        private bool _appearanceRefreshPending;
+
+        [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestAppearanceRefreshRpc() {
+            if(!IsSpawned || !IsOwner || _appearanceRefreshPending || NetworkManager.ShutdownInProgress) return;
+            _appearanceRefreshPending = true;
+            StartCoroutine(RepublishAppearance(_presentationGeneration));
+        }
+
+        private System.Collections.IEnumerator RepublishAppearance(int generation) {
+            // Batch concurrent requests. Only the owning player publishes their own values.
+            yield return new WaitForSecondsRealtime(0.15f);
+            if(generation != _presentationGeneration) yield break;
+            _appearanceRefreshPending = false;
+            if(!IsSpawned || !IsOwner || NetworkManager.ShutdownInProgress) yield break;
+            playerMaterialPacketIndex.SetDirty(true);
+            playerBaseColor.SetDirty(true);
+            playerSmoothness.SetDirty(true);
+            playerMetallic.SetDirty(true);
+            playerSpecularColor.SetDirty(true);
+            playerHeightStrength.SetDirty(true);
+            playerEmissionEnabled.SetDirty(true);
+            playerEmissionColor.SetDirty(true);
+        }
+
+        private System.Collections.IEnumerator VerifySpawnPresentation(int generation) {
+            // During DA scene sync an early create message can precede the scene snapshot.
+            // Ask for fresh data only once this observer can actually receive updates.
+            yield return null;
+            while(generation == _presentationGeneration && IsSpawned && !NetworkManager.ShutdownInProgress &&
+                  !NetworkManager.IsConnectedClient) yield return null;
+            if(generation != _presentationGeneration || !IsSpawned || NetworkManager.ShutdownInProgress) yield break;
+            if(!IsOwner) RequestAppearanceRefreshRpc();
+
+            yield return new WaitForSecondsRealtime(1.5f);
+            if(generation != _presentationGeneration || !IsSpawned || NetworkManager.ShutdownInProgress) yield break;
+            UpdateMaterialFromNetwork();
+            if(!Debug.isDebugBuild) yield break;
+            var state = ResolvePlayerState();
+            var detail = state == null ? "missing" :
+                $"object={state.NetworkObjectId} identity={state.ugsId.Value.Length > 0} slot={state.equippedWeaponIndex.Value}";
+            DevLog.Log($"[MatchState] spawn local={NetworkManager.LocalClientId} player={OwnerClientId} {detail} material={playerMaterialPacketIndex.Value} color={playerBaseColor.Value}");
         }
 
         private void SubscribeToHopballStateEvents() {
@@ -503,6 +549,8 @@ namespace Game.Player.Core {
         }
 
         public override void OnNetworkDespawn() {
+            ++_presentationGeneration;
+            _appearanceRefreshPending = false;
             // Capture FP duplicate for unexpected disconnect *before* base/cleanup; player hierarchy still exists.
             if(IsOwner && SessionManager.Instance != null && !SessionManager.Instance.IsExpectedDisconnect) {
                 EventBus.Publish(new RequestDisconnectFpVisualCaptureEvent());
@@ -648,7 +696,7 @@ namespace Game.Player.Core {
             HandleOutOfBoundsChecks(authPos);
 
             if(combatController != null) {
-                combatController.UpdateHealthRegeneration();
+                combatController.UpdateAuthorityHealth();
             }
 
             if(statsController != null) {
@@ -1063,7 +1111,7 @@ namespace Game.Player.Core {
 
         public int Tags => tagController != null ? tagController.Tags.Value : 0;
         public int Tagged => tagController != null ? tagController.Tagged.Value : 0;
-        public int TimeTagged => tagController != null ? tagController.TimeTagged.Value : 0;
+        public int TimeTagged => tagController != null ? tagController.TimeTagged : 0;
         public bool IsTagged => tagController != null && tagController.IsTagged.Value;
 
         #endregion
@@ -1427,12 +1475,6 @@ namespace Game.Player.Core {
 
         bool IWeaponCombatParticipant.ApplyDamageServerAuth(in DamageApplicationRequest request) {
             return ApplyDamageServer_Auth(request);
-        }
-
-        void IWeaponCombatParticipant.ProcessRespawnRequest() {
-            if(combatController != null) {
-                combatController.ProcessRespawnRequest();
-            }
         }
 
         #endregion

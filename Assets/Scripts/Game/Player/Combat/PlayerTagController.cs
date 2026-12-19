@@ -37,12 +37,14 @@ namespace Game.Player.Combat {
             }
         }
 
-        public NetworkVariable<int> TimeTagged {
+        public long TaggedMilliseconds {
             get {
-                var playerState = ResolvePlayerState();
-                return playerState != null ? playerState.timeTagged : MissingIntState;
+                var state = ResolvePlayerState();
+                return state != null ? state.TaggedMilliseconds : 0L;
             }
-        } // Time tagged in seconds
+        }
+
+        public int TimeTagged => (int)(TaggedMilliseconds / 1000L);
 
         public NetworkVariable<bool> IsTagged {
             get {
@@ -50,12 +52,6 @@ namespace Game.Player.Combat {
                 return playerState != null ? playerState.isTagged : MissingBoolState;
             }
         }
-
-        // Throttling for network updates (at 90Hz: 5 ticks = ~55ms, 2 ticks = ~22ms)
-        public float lastTagStatsUpdateTime; // Public for cross-reference in HandleTagTransfer
-        private const float TagStatsUpdateInterval = 0.055f; // ~5 ticks at 90Hz
-
-        private float _timer;
 
         private void Awake() {
             ValidateComponents();
@@ -79,7 +75,7 @@ namespace Game.Player.Combat {
             MatchPlayerStateProxy.StateUnregistered -= OnPlayerStateUnregistered;
             MatchPlayerStateProxy.StateUnregistered += OnPlayerStateUnregistered;
             EventBus.Subscribe<PlayerTagBootstrapSnapshotRequestedEvent>(OnPlayerTagBootstrapSnapshotRequested);
-            EventBus.Subscribe<InitialTagDesignationRequestedEvent>(OnInitialTagDesignationRequested);
+            EventBus.Subscribe<TagDesignationRequestedEvent>(OnTagDesignationRequested);
             TryBindTagState();
 
             // Update outline on spawn if already tagged
@@ -93,32 +89,14 @@ namespace Game.Player.Combat {
             MatchPlayerStateProxy.StateRegistered -= OnPlayerStateRegistered;
             MatchPlayerStateProxy.StateUnregistered -= OnPlayerStateUnregistered;
             EventBus.Unsubscribe<PlayerTagBootstrapSnapshotRequestedEvent>(OnPlayerTagBootstrapSnapshotRequested);
-            EventBus.Unsubscribe<InitialTagDesignationRequestedEvent>(OnInitialTagDesignationRequested);
+            EventBus.Unsubscribe<TagDesignationRequestedEvent>(OnTagDesignationRequested);
             UnbindTagState();
         }
 
-        private void Update() {
-            if(!HasTagAuthority) return;
-
-            _timer += Time.deltaTime;
-            if(!(_timer >= 1f)) return;
-
-            _timer = 0f;
-
-            if(_playerContext is not { IsGunTagMode: true } || !IsTagged.Value) return;
-
-            if(Time.time - lastTagStatsUpdateTime >= TagStatsUpdateInterval) {
-                TimeTagged.Value++;
-                lastTagStatsUpdateTime = Time.time;
-            } else {
-                var current = TimeTagged.Value;
-                TimeTagged.Value = current + 1;
-            }
-        }
-        
         private void LateUpdate() {
             // Client-side progression tracking
-            if(IsOwner && IsTagged.Value) {
+            if(IsOwner && IsTagged.Value && MatchTimerManager.Instance != null &&
+               MatchTimerManager.Instance.CurrentState == MatchLifecycleState.Active) {
                 EventBus.Publish(new PlayerTimeTaggedProgressionEvent(OwnerClientId, Time.deltaTime));
             }
         }
@@ -259,22 +237,29 @@ namespace Game.Player.Combat {
         }
 
         public void ApplyTimeTaggedDeltaAuthority(int delta) {
-            TimeTagged.Value = Mathf.Max(0, TimeTagged.Value + delta);
+            var state = ResolvePlayerState();
+            if(!HasTagAuthority || state == null) return;
+            state.TagTime.Value = state.TagTime.Value.Adjust(delta, state.ServerMilliseconds);
+        }
+
+        private void SetTagged(bool tagged) {
+            var state = ResolvePlayerState();
+            if(state == null) return;
+            state.TagTime.Value = state.TagTime.Value.SetRunning(tagged, state.ServerMilliseconds);
+            state.isTagged.Value = tagged;
         }
 
         private void ApplyTagVictimAuthority() {
-            IsTagged.Value = true;
+            SetTagged(true);
 
             _playerContext?.DrainCurrentWeaponAmmoForTag();
 
             Tagged.Value++;
-            lastTagStatsUpdateTime = Time.time;
         }
 
         private void ApplyTagAttackerAuthority() {
-            IsTagged.Value = false;
+            SetTagged(false);
             Tags.Value++;
-            lastTagStatsUpdateTime = Time.time;
         }
 
         private void OnPlayerTagBootstrapSnapshotRequested(PlayerTagBootstrapSnapshotRequestedEvent evt) {
@@ -282,12 +267,17 @@ namespace Game.Player.Combat {
             EventBus.Publish(new PlayerTagBootstrapStateReportedEvent(_playerContext.OwnerClientId, IsTagged.Value));
         }
 
-        private void OnInitialTagDesignationRequested(InitialTagDesignationRequestedEvent evt) {
+        private void OnTagDesignationRequested(TagDesignationRequestedEvent evt) {
             if(evt == null || !HasTagAuthority || _playerContext == null || evt.PlayerClientId != _playerContext.OwnerClientId) {
                 return;
             }
 
-            IsTagged.Value = true;
+            var state = ResolvePlayerState();
+            if(state == null || !state.IsSpawned || state.isTagged.Value == evt.Tagged ||
+               !state.isTagged.CanClientWrite(NetworkManager.LocalClientId)) return;
+
+            SetTagged(evt.Tagged);
+            if(!evt.Tagged) return;
             Tagged.Value++;
             PlayTaggedSoundClientRpc();
             BroadcastTagTransferFromHopClientRpc(_playerContext.OwnerClientId);
@@ -342,6 +332,11 @@ namespace Game.Player.Combat {
             playerState.isTagged.OnValueChanged -= OnTaggedStateChanged;
             playerState.isTagged.OnValueChanged += OnTaggedStateChanged;
             _boundPlayerState = playerState;
+            // A late binding has no change event for an already-running tag.
+            if(_playerContext is { IsGunTagMode: true }) {
+                var tagged = playerState.isTagged.Value;
+                OnTaggedStateChanged(tagged, tagged);
+            }
         }
 
         private void UnbindTagState() {

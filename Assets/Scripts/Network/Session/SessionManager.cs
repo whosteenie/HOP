@@ -584,7 +584,7 @@ namespace Network.Session {
         private void Update() {
             if(_isLeaving || _isShuttingDown) return;
             if(_ugsPartyLobby == null && _ugsMatchLobby == null) return;
-            _matchLobby.Tick(this);
+            _matchLobby.Tick(this, this, this);
         }
 
         private async UniTask RefreshBackfillEligibilityAsync(bool force = false) {
@@ -887,8 +887,8 @@ namespace Network.Session {
 
         #region IMatchmakerSessionActions
 
-        UniTask<bool> IMatchmakerSessionActions.JoinMatchLobbyByIdAsync(string lobbyId) =>
-            JoinMatchLobbyByIdAsync(lobbyId);
+        UniTask<bool> IMatchmakerSessionActions.JoinMatchLobbyByIdAsync(string lobbyId, CancellationToken ct) =>
+            _matchLobby.JoinMatchLobbyByIdAsync(this, this, this, this, lobbyId, ct);
 
         UniTask IMatchmakerSessionActions.StartPublicMatchAsHostAsync(string mode, int maxPlayers, string matchId,
             StoredMatchmakingResults results) =>
@@ -1106,6 +1106,10 @@ namespace Network.Session {
 
         #region IPrivateMatchHostActions
 
+        async UniTask<bool> IPrivateMatchHostActions.VerifyPartyRosterAsync() {
+            await EnsurePartyLobbySubscriptionAsync("BeforePrivateMatch");
+            return await _matchLobby.VerifyPartyRosterAsync(this);
+        }
         UniTask IPrivateMatchHostActions.PreFadePrivateHostAsync() => PreFadePrivateHostAsync();
         UniTask<string> IPrivateMatchHostActions.CreateDaSessionAsync(int maxPlayers, bool isPrivateMatch, string contextLabel) =>
             CreateDaSessionAsync(maxPlayers, isPrivateMatch, contextLabel);

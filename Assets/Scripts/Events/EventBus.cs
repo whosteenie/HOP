@@ -58,7 +58,7 @@ namespace Events {
             typeof(HillOccupancySnapshotRequestedEvent),
             typeof(PlayerTagBootstrapSnapshotRequestedEvent),
             typeof(PlayerTagBootstrapStateReportedEvent),
-            typeof(InitialTagDesignationRequestedEvent),
+            typeof(TagDesignationRequestedEvent),
             typeof(PlayerKillProgressionEvent),
             typeof(PlayerDeathProgressionEvent),
             typeof(PlayerGrappleUsedProgressionEvent),

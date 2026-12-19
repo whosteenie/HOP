@@ -1,12 +1,10 @@
 using System.Collections;
-using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using Diagnostics;
 using Events;
 using Game.Match;
 using Game.Player.Contracts;
 using Game.Weapon.Contracts;
-using Game.Weapon.Core;
 using Game.Weapon.Manager;
 using Network.Components;
 using Network.Core;
@@ -60,18 +58,12 @@ namespace Game.Player.Combat {
         private float _authoritativeHealthShadow;
         private bool _authoritativeDeadShadow;
         private float _authoritativeHealthShadowValidUntil;
-        private Coroutine _respawnFadeCoroutine;
         private Coroutine _respawnTimeoutProbeCoroutine;
-
-        private sealed class AssistInfo {
-            internal ulong AttackerId;
-            internal float LastDamageTime;
-            internal float Damage;
-        }
-
-        private readonly Dictionary<ulong, List<AssistInfo>> _assistTrackers = new();
-        private const float AssistTimeoutSeconds = 10f;
-        private const float AssistMinDamage = 1f;
+        private readonly RespawnClock _respawn = new();
+        private readonly LifeAssists _assists = new();
+        private Vector3 _respawnPosition;
+        private Quaternion _respawnRotation;
+        private bool PostMatch => _playerContext is { IsPostMatchFlowStarted: true };
 
         private struct HealthStateAuthorityRequest {
             public float HealthValue { get; set; }
@@ -88,7 +80,7 @@ namespace Game.Player.Combat {
         public NetworkVariable<int> deaths;
         
         // Progression
-        private int _currentKillStreak;
+        private readonly KillProgression _progression = new();
 
         private void Awake() {
             ValidateComponents();
@@ -117,8 +109,37 @@ namespace Game.Player.Combat {
 
         public override void OnNetworkSpawn() {
             base.OnNetworkSpawn();
+            NetworkManager.OnSessionOwnerPromoted += OnSessionOwnerPromoted;
+            EventBus.Subscribe<PostMatchStartedEvent>(OnPostMatchStarted);
+            _respawn.Reset();
+            _assists.Clear();
+            _progression.Reset();
+            _deathStatePending = false;
             RefreshStateBindings();
             SyncHealthShadowFromReplicated();
+        }
+
+        public override void OnNetworkDespawn() {
+            EventBus.Unsubscribe<PostMatchStartedEvent>(OnPostMatchStarted);
+            if(NetworkManager != null) NetworkManager.OnSessionOwnerPromoted -= OnSessionOwnerPromoted;
+            StopRespawnTimeoutProbe();
+            base.OnNetworkDespawn();
+        }
+
+        private void OnSessionOwnerPromoted(ulong _) {
+            _respawn.Reset();
+            _deathStatePending = false;
+            _assists.Clear();
+            StopRespawnTimeoutProbe();
+            RefreshStateBindings();
+            SyncHealthShadowFromReplicated();
+        }
+
+        private void OnPostMatchStarted(PostMatchStartedEvent _) {
+            _respawn.Reset();
+            StopRespawnTimeoutProbe();
+            if(HasCombatAuthority) _playerContext?.ReleaseRespawnReservation();
+            if(IsOwner) EventBus.Publish(new RequestRespawnFadeInSignalEvent());
         }
 
         private void RefreshStateBindings() {
@@ -172,10 +193,23 @@ namespace Game.Player.Combat {
         /// <summary>
         /// Updates the player's health regeneration state based on time since last damage.
         /// </summary>
-        public void UpdateHealthRegeneration() {
+        public void UpdateAuthorityHealth() {
             RefreshStateBindings();
             if(!HasCombatAuthority) return;
             if(netIsDead == null || netHealth == null) return;
+
+            switch(_respawn.Tick(Time.time, netIsDead.Value, PostMatch)) {
+                case RespawnStep.Prepare:
+                    PrepareRespawn();
+                    break;
+                case RespawnStep.Teleport:
+                    _playerContext.ReleaseRespawnReservation();
+                    ResetRagdollClientRpc(_respawnPosition, _respawnRotation);
+                    break;
+                case RespawnStep.Complete:
+                    CompleteRespawn(_respawnPosition);
+                    break;
+            }
 
             if(netIsDead.Value || netHealth.Value >= MaxHealth) {
                 _isRegenerating = false;
@@ -201,7 +235,7 @@ namespace Game.Player.Combat {
         public bool ApplyDamageServer_Auth(in DamageApplicationRequest request) {
             RefreshStateBindings();
             if(!HasCombatAuthority || netIsDead == null || _deathStatePending) return false;
-            if(ResolveAuthoritativeIsDead()) return false;
+            if(PostMatch || ResolveAuthoritativeIsDead()) return false;
 
             var amount = request.Damage;
             var hitPoint = request.HitPoint;
@@ -257,9 +291,8 @@ namespace Game.Player.Combat {
 
             TryForceHopballDrop("OutOfBoundsDeath");
 
-            if(_playerContext is { PlayerName: not null }) {
-            }
-            BroadcastKillClientRpc("HOP", attackerId, OwnerClientId, null);
+            _assists.Clear();
+            RecordDeathClientRpc(true);
 
             ReserveSpawnPointForDeath();
             DieClientRpc(_lastBodyPartTag);
@@ -285,7 +318,7 @@ namespace Game.Player.Combat {
                 if(attackerTagController != null && !attackerTagController.IsTagged.Value &&
                    _tagController != null && _tagController.IsTagged.Value) {
                     nonTaggedShootingTagged = true;
-                    if(attackerTagController.TimeTagged.Value > 0) {
+                    if(attackerTagController.TimeTagged > 0) {
                         attackerTagController.ApplyTimeTaggedDeltaAuthority(-1);
                     }
 
@@ -323,37 +356,26 @@ namespace Game.Player.Combat {
                 _playerContext.PlayHitEffects(hitPoint, amount);
             }
 
-            if(NetworkManager.Singleton.ConnectedClients.TryGetValue(attackerId, out var attackerClient)) {
-                if(attackerClient.PlayerObject == null) return false;
-                if(attackerClient.PlayerObject.TryGetComponent<PlayerCombatController>(out var attackerHealthController)) {
-                    attackerHealthController.AddDamageDealtAuthority(actualDealt);
-                }
+            PlayerCombatController killer = null;
+            if(NetworkManager.Singleton.ConnectedClients.TryGetValue(attackerId, out var attackerClient) &&
+               attackerClient.PlayerObject != null && attackerClient.PlayerObject.TryGetComponent(out killer)) {
+                killer.AddDamageDealtAuthority(actualDealt);
             }
 
             TrackAssistDamage(attackerId, actualDealt);
 
-            var isPostMatchFlowStarted = _playerContext is { IsPostMatchFlowStarted: true };
-            if(!isLethalHit || isPostMatchFlowStarted) {
-                return false;
-            }
+            if(!isLethalHit) return false;
 
             MarkDeathStateEntered(attackerId, healthBefore, newHp, _lastBodyPartTag, activeMode);
             TryForceHopballDrop("PlayerDeath");
 
-            if(NetworkManager.Singleton.ConnectedClients.TryGetValue(attackerId, out var killerClient)) {
-                if(killerClient.PlayerObject == null) return false;
-                var killerName = "Player";
-                if(killerClient.PlayerObject.TryGetComponent<PlayerCombatController>(out var killerHealthController)) {
-                    killerHealthController.AddKillAuthority();
-                    if(killerHealthController._playerContext is { PlayerName: not null }) {
-                        killerName = killerHealthController._playerContext.PlayerName.Value.ToString();
-                    }
-                }
-
-                AwardAssists(attackerId);
-                BroadcastKillClientRpc(killerName, attackerId, OwnerClientId, weaponId);
+            if(killer != null) {
+                killer.AddKillAuthority();
+                if(attackerId != OwnerClientId) killer.RecordKillClientRpc(weaponId);
             }
 
+            AwardAssists(attackerId);
+            RecordDeathClientRpc(false);
             ReserveSpawnPointForDeath();
             DieClientRpc(_lastBodyPartTag);
             EventBus.Publish(new PlayerDiedEvent(OwnerClientId, attackerId, _lastBodyPartTag));
@@ -378,36 +400,20 @@ namespace Game.Player.Combat {
                 ("position", _playerTransform != null ? _playerTransform.position : transform.position));
         }
 
-        [Rpc(SendTo.Everyone)]
-        private void BroadcastKillClientRpc(string killerName, ulong killerClientId,
-            ulong victimClientId, string weaponId) { // Added weaponId
-            var isLocalKiller = NetworkManager.Singleton.LocalClientId == killerClientId;
-            
-            if (isLocalKiller) {
-                if (killerClientId != victimClientId) {
-                    _currentKillStreak++;
+        // Run on the shooter's own player object, where movement is simulated locally.
+        [Rpc(SendTo.Owner)]
+        private void RecordKillClientRpc(string weaponId) {
+            var speed = _playerContext != null ? _playerContext.FullVelocity.magnitude :
+                _characterController != null ? _characterController.velocity.magnitude : 0f;
+            var grounded = _playerContext != null ? _playerContext.IsGrounded :
+                _characterController == null || _characterController.isGrounded;
+            EventBus.Publish(_progression.Kill(OwnerClientId, speed, grounded, weaponId));
+        }
 
-                    var killerSpeed = 0f;
-                    var isGrounded = true;
-
-                    if(_playerContext != null) {
-                        killerSpeed = _playerContext.FullVelocity.magnitude;
-                        isGrounded = _playerContext.IsGrounded;
-                    } else if(_characterController != null) {
-                        killerSpeed = _characterController.velocity.magnitude;
-                        isGrounded = _characterController.isGrounded;
-                    }
-
-                    EventBus.Publish(new PlayerKillProgressionEvent(killerClientId, killerSpeed, isGrounded, weaponId,
-                        _currentKillStreak, 100));
-                }
-            }
-            
-            if(NetworkManager.Singleton.LocalClientId != victimClientId) return;
-            _currentKillStreak = 0;
-            var isOob = killerName == "HOP";
-            EventBus.Publish(new PlayerDeathProgressionEvent(victimClientId, isOob));
-
+        [Rpc(SendTo.Owner)]
+        private void RecordDeathClientRpc(bool outOfBounds) {
+            _progression.Reset();
+            EventBus.Publish(new PlayerDeathProgressionEvent(OwnerClientId, outOfBounds));
         }
 
         [Rpc(SendTo.Everyone)]
@@ -442,8 +448,6 @@ namespace Game.Player.Combat {
                     _fpCamera.Lens.FieldOfView = _playerContext != null ? _playerContext.BaseFov : 80f;
                 }
             }
-
-            StartCoroutine(RespawnTimer());
         }
 
         /// <summary>
@@ -455,33 +459,7 @@ namespace Game.Player.Combat {
             _playerContext?.ReserveRespawnPoint();
         }
 
-        private IEnumerator RespawnTimer() {
-            yield return new WaitForSeconds(3f);
-
-            if(HasCombatAuthority) {
-                DoRespawnServer();
-            } else {
-                RequestRespawnAuthority();
-            }
-        }
-
-        private void RequestRespawnAuthority() {
-            if(netIsDead is not { Value: true }) return;
-            if(WeaponCombatAuthority.Instance == null || NetworkObject == null || !NetworkObject.IsSpawned) return;
-
-            WeaponCombatAuthority.Instance.RequestRespawnServerRpc(new NetworkObjectReference(NetworkObject));
-        }
-
-        public void ProcessRespawnRequest() {
-            if(!HasCombatAuthority) return;
-            if(netIsDead is not { Value: true }) return;
-            DoRespawnServer();
-        }
-
-        /// <summary>
-        /// Orchestrates the respawn sequence on the server.
-        /// </summary>
-        private void DoRespawnServer() {
+        private void PrepareRespawn() {
             PrepareRespawnClientRpc();
 
             var isTeamBased = _playerContext is { IsTeamBasedMode: true };
@@ -509,7 +487,8 @@ namespace Game.Player.Combat {
                 ("team", isTeamBased && _playerContext != null ? _playerContext.CurrentTeam.ToString() : "None"),
                 ("wasRagdolled", _playerRagdoll != null && _playerRagdoll.IsRagdoll));
 
-            StartCoroutine(TeleportAfterPreparation(position, rotation));
+            _respawnPosition = position;
+            _respawnRotation = rotation;
         }
 
         private void ResolveEmergencyRespawnPose(out Vector3 position, out Quaternion rotation) {
@@ -534,33 +513,13 @@ namespace Game.Player.Combat {
         [Rpc(SendTo.Everyone)]
         private void PrepareRespawnClientRpc() {
             if(!IsOwner) return;
-            if(_respawnFadeCoroutine != null) {
-                StopCoroutine(_respawnFadeCoroutine);
-            }
-
+            if(PostMatch) return;
             EventBus.Publish(new RequestRespawnFadeTransitionEvent());
         }
-        private IEnumerator TeleportAfterPreparation(Vector3 position, Quaternion rotation) {
-            const float fadeDuration = 0.5f;
-            const float buffer = 0.15f;
-            const float outOfBoundsGraceAfterRespawnSeconds = 2f;
 
-            yield return new WaitForSeconds(fadeDuration + buffer);
-
-            if(HasCombatAuthority && _playerContext != null) {
-                _playerContext.ReleaseRespawnReservation();
-            }
-
-            ResetRagdollClientRpc(position, rotation);
-
-            const float holdDuration = 0.5f;
-            yield return new WaitForSeconds(holdDuration);
-
-            _playerContext?.SetOutOfBoundsGraceWindow(outOfBoundsGraceAfterRespawnSeconds);
-            _deathStatePending = false;
-            CommitHealthShadow(MaxHealth, false);
+        private void CompleteRespawn(Vector3 position) {
+            _playerContext?.SetOutOfBoundsGraceWindow(2f);
             ResetHealthAndRegenerationState();
-            StopRespawnTimeoutProbe();
             var isDeadNow = netIsDead is { Value: true };
             var isRagdolledNow = _playerRagdoll != null && _playerRagdoll.IsRagdoll;
             FlowLog.Emit(FlowEventIds.PlayerRespawnCompleted,
@@ -591,6 +550,7 @@ namespace Game.Player.Combat {
 
         [Rpc(SendTo.Owner)]
         private void RestoreControlClientRpc() {
+            if(PostMatch) return;
             if(_characterController != null) _characterController.enabled = true;
             FlowLog.Emit(FlowEventIds.PlayerControlState,
                 ("player", OwnerClientId),
@@ -631,6 +591,7 @@ namespace Game.Player.Combat {
 
         [Rpc(SendTo.Everyone)]
         private void ShowRespawnVisualsClientRpc(Vector3 expectedSpawnPosition) {
+            if(PostMatch) return;
             if(IsOwner) {
                 if(_weaponManager != null) {
                     _playerContext?.SetWeaponCameraEnabled(true);
@@ -660,6 +621,7 @@ namespace Game.Player.Combat {
 
         [Rpc(SendTo.Everyone)]
         private void ResetRagdollClientRpc(Vector3 position, Quaternion rotation) {
+            if(PostMatch) return;
             if(_playerRagdoll != null) {
                 _playerRagdoll.DisableRagdoll();
             }
@@ -680,6 +642,7 @@ namespace Game.Player.Combat {
 
         [Rpc(SendTo.Owner)]
         private void TeleportOwnerClientRpc(Vector3 spawn, Quaternion rotation) {
+            if(PostMatch) return;
             _ = TeleportAndNotifyAsync(spawn, rotation);
         }
 
@@ -723,7 +686,7 @@ namespace Game.Player.Combat {
                 yield return null;
             }
 
-            ShowVisuals();
+            if(!PostMatch) ShowVisuals();
         }
 
         /// <summary>
@@ -748,6 +711,10 @@ namespace Game.Player.Combat {
             RefreshStateBindings();
             if(!HasCombatAuthority) return;
 
+            _respawn.Reset();
+            _assists.Clear();
+            CommitHealthShadow(MaxHealth, false);
+            StopRespawnTimeoutProbe();
             if(netIsDead != null) {
                 netIsDead.Value = false;
             }
@@ -795,6 +762,8 @@ namespace Game.Player.Combat {
         private void AddKillAuthority() {
             if(_playerContext?.Kills == null) return;
             _playerContext.Kills.Value++;
+            var timer = MatchTimerManager.Instance;
+            if(timer != null) timer.RecordTeamKill(_playerContext.CurrentTeam);
         }
 
         private void AddAssistAuthority() {
@@ -831,41 +800,19 @@ namespace Game.Player.Combat {
         private void TrackAssistDamage(ulong attackerId, float damage) {
             if(attackerId == ulong.MaxValue || damage <= 0f || attackerId == OwnerClientId) return;
 
-            if(!_assistTrackers.TryGetValue(OwnerClientId, out var assists)) {
-                assists = new List<AssistInfo>();
-                _assistTrackers[OwnerClientId] = assists;
-            }
-
-            var entry = assists.Find(a => a.AttackerId == attackerId);
-            if(entry == null) {
-                entry = new AssistInfo {
-                    AttackerId = attackerId,
-                    Damage = 0f,
-                    LastDamageTime = Time.time
-                };
-                assists.Add(entry);
-            }
-
-            entry.Damage += damage;
-            entry.LastDamageTime = Time.time;
+            _assists.Record(attackerId, damage, Time.time);
         }
 
         private void AwardAssists(ulong killerId) {
-            if(!_assistTrackers.TryGetValue(OwnerClientId, out var assists) || assists.Count == 0) return;
-
-            var now = Time.time;
-            foreach(var assist in assists) {
-                if(assist.AttackerId == killerId) continue;
-                if(now - assist.LastDamageTime > AssistTimeoutSeconds) continue;
-                if(assist.Damage < AssistMinDamage) continue;
-                if(!NetworkManager.Singleton.ConnectedClients.TryGetValue(assist.AttackerId, out var client)) continue;
+            foreach(var attacker in _assists.Eligible(killerId, Time.time)) {
+                if(!NetworkManager.Singleton.ConnectedClients.TryGetValue(attacker, out var client)) continue;
                 if(client.PlayerObject == null) continue;
                 if(client.PlayerObject.TryGetComponent<PlayerCombatController>(out var assistHealthController)) {
                     assistHealthController.AddAssistAuthority();
                 }
             }
 
-            assists.Clear();
+            _assists.Clear();
         }
 
         private void TryForceHopballDrop(string reason) {

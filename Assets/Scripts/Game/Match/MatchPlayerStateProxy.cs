@@ -5,6 +5,23 @@ using Unity.Netcode;
 using UnityEngine;
 
 namespace Game.Match {
+    // Replicate transitions, not ticks. Server timestamps also survive a session owner change.
+    public struct TagClock : INetworkSerializeByMemcpy {
+        private long _bankedMs;
+        private long _sinceMs;
+        private bool _running;
+
+        public long Elapsed(long nowMs) => _bankedMs + (_running ? Math.Max(0L, nowMs - _sinceMs) : 0L);
+
+        public TagClock SetRunning(bool running, long nowMs) => new() {
+            _bankedMs = Elapsed(nowMs), _sinceMs = nowMs, _running = running
+        };
+
+        public TagClock Adjust(int seconds, long nowMs) => new() {
+            _bankedMs = Math.Max(0L, Elapsed(nowMs) + 1000L * seconds), _sinceMs = nowMs, _running = _running
+        };
+    }
+
     [DisallowMultipleComponent]
     public class MatchPlayerStateProxy : NetworkBehaviour {
         public static event Action<ulong, MatchPlayerStateProxy> StateRegistered;
@@ -44,9 +61,23 @@ namespace Game.Match {
 
         public NetworkVariable<ulong> steamId = new();
 
-        public NetworkVariable<FixedString128Bytes> ugsId = new("");
+        // A late observer can have a different baseline than the writer. NGO's default
+        // FixedString delta omits unchanged bytes, even when explicitly marked dirty.
+        private sealed class ProfileString<T> : NetworkVariable<T> where T : unmanaged, IEquatable<T> {
+            public ProfileString(T initial) : base(initial) { }
 
-        public NetworkVariable<FixedString64Bytes> playerName = new("Player");
+            public override void WriteDelta(FastBufferWriter writer) => WriteField(writer);
+
+            public override void ReadDelta(FastBufferReader reader, bool keepDirtyDelta) {
+                var previous = Value;
+                ReadField(reader);
+                if(keepDirtyDelta) SetDirty(true);
+                if(!previous.Equals(Value)) OnValueChanged?.Invoke(previous, Value);
+            }
+        }
+
+        public readonly NetworkVariable<FixedString128Bytes> ugsId = new ProfileString<FixedString128Bytes>("");
+        public readonly NetworkVariable<FixedString64Bytes> playerName = new ProfileString<FixedString64Bytes>("Player");
 
         public NetworkVariable<float> averageVelocity = new();
 
@@ -58,36 +89,72 @@ namespace Game.Match {
 
         public NetworkVariable<int> tagged = new();
 
-        public NetworkVariable<int> timeTagged = new();
+        internal readonly NetworkVariable<TagClock> TagTime = new();
+        internal long ServerMilliseconds => (long)Math.Round(NetworkManager.ServerTime.Time * 1000d);
+        public long TaggedMilliseconds => TagTime.Value.Elapsed(ServerMilliseconds);
 
         public NetworkVariable<bool> isTagged = new();
         public NetworkVariable<int> teamId = new((int)SpawnPoint.Team.None);
 
         private bool _sessionOwnerCallbacksRegistered;
+        private int _spawnGeneration;
+        private bool _identityRefreshPending;
+
+        [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestIdentityRefreshRpc() {
+            if(!IsSpawned || !HasAuthority || NetworkManager.ShutdownInProgress || _identityRefreshPending) return;
+            _identityRefreshPending = true;
+            StartCoroutine(RepublishIdentity(_spawnGeneration));
+        }
+
+        private System.Collections.IEnumerator RepublishIdentity(int generation) {
+            yield return new WaitForSecondsRealtime(0.15f);
+            if(generation != _spawnGeneration) yield break;
+            _identityRefreshPending = false;
+            if(!IsSpawned || !HasAuthority || NetworkManager.ShutdownInProgress) yield break;
+            steamId.SetDirty(true);
+            ugsId.SetDirty(true);
+            playerName.SetDirty(true);
+        }
+
+        private System.Collections.IEnumerator VerifyIdentity(int generation) {
+            yield return null;
+            while(generation == _spawnGeneration && IsSpawned && !NetworkManager.ShutdownInProgress &&
+                  !NetworkManager.IsConnectedClient) yield return null;
+            for(var attempt = 0; attempt < 3; attempt++) {
+                if(generation != _spawnGeneration || !IsSpawned || HasAuthority || NetworkManager.ShutdownInProgress ||
+                   ugsId.Value.Length > 0) yield break;
+                RequestIdentityRefreshRpc();
+                yield return new WaitForSecondsRealtime(1f);
+            }
+            if(generation == _spawnGeneration && IsSpawned && ugsId.Value.Length == 0 && Debug.isDebugBuild)
+                Diagnostics.DevLog.LogWarning($"[MatchState] Missing identity after refresh local={NetworkManager.LocalClientId} player={RepresentedClientId} object={NetworkObjectId}");
+        }
+
         private ulong _registeredClientId = ulong.MaxValue;
 
         public ulong RepresentedClientId => representedClientId.Value;
 
-        public void InitializeForPlayer(ulong playerClientId) {
-            representedClientId.Value = playerClientId;
-            netHealth.Value = 100f;
-            netIsDead.Value = false;
-            kills.Value = 0;
-            deaths.Value = 0;
-            assists.Value = 0;
-            damageDealt.Value = 0f;
-            equippedWeaponIndex.Value = -1;
-            steamId.Value = 0;
-            ugsId.Value = default;
-            playerName.Value = "Player";
-            averageVelocity.Value = 0f;
-            pingMs.Value = 0;
-            replicatedDamageMultiplier.Value = 1f;
-            tags.Value = 0;
-            tagged.Value = 0;
-            timeTagged.Value = 0;
-            isTagged.Value = false;
-            teamId.Value = (int)SpawnPoint.Team.None;
+        public void InitializeBeforeSpawn(ulong playerClientId) {
+            representedClientId.Reset(playerClientId);
+            netHealth.Reset(100f);
+            netIsDead.Reset(false);
+            kills.Reset(0);
+            deaths.Reset(0);
+            assists.Reset(0);
+            damageDealt.Reset(0f);
+            equippedWeaponIndex.Reset(-1);
+            steamId.Reset(0);
+            ugsId.Reset(default);
+            playerName.Reset("Player");
+            averageVelocity.Reset(0f);
+            pingMs.Reset(0);
+            replicatedDamageMultiplier.Reset(1f);
+            tags.Reset(0);
+            tagged.Reset(0);
+            TagTime.Reset(default);
+            isTagged.Reset(false);
+            teamId.Reset((int)SpawnPoint.Team.None);
         }
 
         public override void OnNetworkSpawn() {
@@ -97,9 +164,12 @@ namespace Game.Match {
             RegisterSessionOwnerCallbacks();
             NetworkAuthority.TryConfigureSessionOwnerObject(this);
             TryRegisterLocalState();
+            if(!HasAuthority) StartCoroutine(VerifyIdentity(_spawnGeneration));
         }
 
         public override void OnNetworkDespawn() {
+            ++_spawnGeneration;
+            _identityRefreshPending = false;
             base.OnNetworkDespawn();
             representedClientId.OnValueChanged -= OnRepresentedClientIdChanged;
             UnregisterLocalState(_registeredClientId);
@@ -147,6 +217,12 @@ namespace Game.Match {
                 return;
             }
 
+            if(Debug.isDebugBuild) {
+                if(StateByClientId.TryGetValue(playerClientId, out var prior) && prior != null && prior != this) {
+                    Diagnostics.DevLog.LogWarning($"[MatchState] duplicate player={playerClientId} old={prior.NetworkObjectId} new={NetworkObjectId}");
+                }
+                Diagnostics.DevLog.Log($"[MatchState] bind local={NetworkManager.LocalClientId} player={playerClientId} object={NetworkObjectId} owner={OwnerClientId}");
+            }
             StateByClientId[playerClientId] = this;
             _registeredClientId = playerClientId;
             StateRegistered?.Invoke(playerClientId, this);

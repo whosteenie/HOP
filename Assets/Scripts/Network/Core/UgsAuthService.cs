@@ -108,15 +108,15 @@ namespace Network.Core {
         }
 
         private static async Task<bool> TrySteamSignInAsync() {
+            AuthTicket ticket = null;
             try {
-                var ticket = await SteamUser.GetAuthTicketForWebApiAsync(SteamIdentity);
+                ticket = await SteamUser.GetAuthTicketForWebApiAsync(SteamIdentity);
                 if(ticket == null) {
                     DevLog.LogWarning("[UgsAuthService] Steam auth ticket request timed out or failed.");
                     return false;
                 }
 
                 var data = ticket.Data;
-                ticket.Cancel();
 
                 if(data == null || data.Length == 0) {
                     DevLog.LogWarning("[UgsAuthService] Steam auth ticket was empty.");
@@ -149,6 +149,9 @@ namespace Network.Core {
                     $"Falling back to anonymous. Exception: {e.Message}"
                 );
                 return false;
+            } finally {
+                // Steam must keep the ticket valid until UGS has finished verifying it.
+                if(SteamClient.IsValid) ticket?.Cancel();
             }
         }
 

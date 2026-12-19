@@ -167,10 +167,6 @@ namespace Game.UI.Screens.Scoreboard {
                    out var yourObjectiveScore, out var enemyObjectiveScore)) {
                 if(yourScoreValue != null) yourScoreValue.text = yourObjectiveScore.ToString();
                 if(enemyScoreValue != null) enemyScoreValue.text = enemyObjectiveScore.ToString();
-            } else {
-                var (yourScore, enemyScore) = ScoreboardPlayerData.CalculateTeamKillScores(allControllers, localTeam);
-                if(enemyScoreValue != null) enemyScoreValue.text = enemyScore.ToString();
-                if(yourScoreValue != null) yourScoreValue.text = yourScore.ToString();
             }
 
             return true;

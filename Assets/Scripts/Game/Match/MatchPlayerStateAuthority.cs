@@ -1,3 +1,4 @@
+using System.Linq;
 using Diagnostics;
 using Network.Core;
 using Network.Session;
@@ -64,9 +65,12 @@ namespace Game.Match {
 
             var instance = Instantiate(playerStatePrefab);
             instance.name = $"PlayerState_{playerClientId}";
+            // Observers must receive the player ID in the spawn snapshot, even if
+            // their first state delta is delayed or ownership changes immediately.
+            instance.InitializeBeforeSpawn(playerClientId);
+            instance.NetworkObject.DontDestroyWithOwner = true;
             instance.NetworkObject.Spawn();
             NetworkAuthority.TryConfigureSessionOwnerObject(instance);
-            instance.InitializeForPlayer(playerClientId);
             EnsureVisibleToAllClients(instance.NetworkObject);
             return instance;
         }
@@ -152,6 +156,11 @@ namespace Game.Match {
             }
 
             EnsurePlayerState(clientId);
+            foreach(var state in MatchPlayerStateProxy.GetAllStates()) {
+                if(state != null && state.IsSpawned && state.HasAuthority &&
+                   NetworkAuthority.NeedsExplicitVisibility(state.NetworkObject, NetworkManager) &&
+                   !state.NetworkObject.IsNetworkVisibleTo(clientId)) state.NetworkObject.NetworkShow(clientId);
+            }
         }
 
         private void OnClientDisconnected(ulong clientId) {
@@ -168,9 +177,35 @@ namespace Game.Match {
         }
 
         private void OnSessionOwnerPromoted(ulong _) {
-            if(!NetworkAuthority.HasGlobalAuthority(this)) return;
-            NetworkAuthority.TryConfigureSessionOwnerObject(this);
+            if(NetworkManager == null || NetworkManager.ShutdownInProgress) return;
+            if(NetworkAuthority.HasGlobalAuthority(this)) NetworkAuthority.TryConfigureSessionOwnerObject(this);
+            StartCoroutine(ReconcileAfterPromotion());
+        }
+
+        private System.Collections.IEnumerator ReconcileAfterPromotion() {
+            // Let NGO finish transferring the proxy objects and updating its roster.
+            yield return null;
+            if(!IsSpawned || NetworkManager == null || !NetworkManager.IsListening || NetworkManager.ShutdownInProgress) yield break;
+            if(Debug.isDebugBuild) {
+                foreach(var id in NetworkManager.ConnectedClientsIds) {
+                    var proxy = MatchPlayerStateProxy.GetForPlayer(id);
+                    var detail = proxy == null ? "missing" :
+                        $"object={proxy.NetworkObjectId} owner={proxy.OwnerClientId} identity={proxy.ugsId.Value.Length > 0} slot={proxy.equippedWeaponIndex.Value} tagged={proxy.isTagged.Value} ms={proxy.TaggedMilliseconds}";
+                    DevLog.Log($"[MatchState] promotion local={NetworkManager.LocalClientId} player={id} {detail}");
+                }
+            }
+            if(!NetworkAuthority.HasGlobalAuthority(this)) yield break;
+            // The old authority may have left before its disconnect callback could run.
+            foreach(var state in MatchPlayerStateProxy.GetAllStates()) {
+                if(state == null || !state.IsSpawned ||
+                   NetworkManager.ConnectedClientsIds.Contains(state.RepresentedClientId)) continue;
+                NetworkAuthority.TryConfigureSessionOwnerObject(state);
+                if(state.HasAuthority) state.NetworkObject.Despawn();
+            }
             EnsureAllPlayerStates();
+            foreach(var state in MatchPlayerStateProxy.GetAllStates()) {
+                if(state != null && state.IsSpawned && state.HasAuthority) EnsureVisibleToAllClients(state.NetworkObject);
+            }
         }
 
         /// <summary>Ensures a networked state exists for all connected players.</summary>
@@ -185,9 +220,7 @@ namespace Game.Match {
         }
 
         private void EnsureVisibleToAllClients(NetworkObject networkObject) {
-            if(networkObject == null || NetworkManager == null) {
-                return;
-            }
+            if(!NetworkAuthority.NeedsExplicitVisibility(networkObject, NetworkManager)) return;
 
             foreach(var clientId in NetworkManager.ConnectedClientsIds) {
                 if(networkObject.IsNetworkVisibleTo(clientId)) {

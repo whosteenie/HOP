@@ -126,7 +126,7 @@ namespace Game.UI.Screens.Scoreboard {
 
             if(!MatchObjectiveScoreResolver.TryGetLocalizedTeamScores(matchSettings.selectedGameModeId, localTeam,
                    out var yourScore, out var enemyScore)) {
-                (yourScore, enemyScore) = ScoreboardPlayerData.CalculateTeamKillScores(allControllers, localTeam);
+                return;
             }
 
             _leftScoreValue.text = yourScore.ToString();

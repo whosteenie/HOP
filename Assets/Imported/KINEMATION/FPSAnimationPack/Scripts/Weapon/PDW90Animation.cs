@@ -6,7 +6,7 @@ using UnityEngine.Playables;
 namespace KINEMATION.FPSAnimationPack.Scripts.Weapon
 {
     [AddComponentMenu("KINEMATION/FPS Animation Pack/Weapon/PDW90 Animation")]
-    public class Pdw90Animation : MonoBehaviour
+    public class PDW90Animation : MonoBehaviour
     {
         [SerializeField] protected AnimationClip beltAnimation;
         [SerializeField] protected AvatarMask beltMask;

@@ -81,6 +81,7 @@ namespace Game.Hopball {
         private bool IsHoldingHopball => _currentHopballController != null;
         private static bool IsRestoringAfterDissolve => false; // Flag to allow weapon switch after dissolve
         private HopballController _currentHopballController;
+        private bool _pickupPending;
 
         // Animation layer indices (cached for performance)
         private int _weaponHoldLayerIndex = -1;
@@ -481,8 +482,9 @@ namespace Game.Hopball {
         /// Equips the hopball and handles local visual state.
         /// </summary>
         private void EquipHopball(HopballController hopballController) {
-            if(hopballController == null || !IsOwner) return;
+            if(hopballController == null || !IsOwner || HopballSpawnManager.Instance == null) return;
 
+            _pickupPending = true;
             _currentHopballController = hopballController;
             PublishHopballHoldStateChanged(true);
             _putAwayAnimationTriggered = false;
@@ -496,10 +498,19 @@ namespace Game.Hopball {
             HopballController.VisualStateChanged += OnHopballVisualStateChanged;
             TransitionToHopballLayers();
 
-            if(HopballSpawnManager.Instance != null) {
-                HopballSpawnManager.Instance.RequestEquipAuthority(
-                    hopballController.GetComponent<NetworkObject>());
-            }
+            HopballSpawnManager.Instance.RequestEquipAuthority(hopballController.NetworkObject, this);
+        }
+
+        internal void RejectPredictedPickup() {
+            if(!IsOwner || !_pickupPending || !IsHoldingHopball) return;
+            ClearHopballReference();
+            DestroyFpVisual();
+            DestroyWorldVisual();
+            DestroyArmImmediate();
+            if(playerController.IsDead || IsPostMatchTransitionActive()) return;
+            PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.RestoreAfterDrop);
+            TransitionToWeaponLayers();
+            PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.TriggerPullOut);
         }
 
         /// <summary>
@@ -518,13 +529,10 @@ namespace Game.Hopball {
             if(hopball == null) return;
             var energyRatio = hopball.VisualEnergyRatio;
 
-            var isHolder = OwnerClientId == evt.HolderClientId && IsOwner;
-            var localClientId = ulong.MaxValue;
-            if(NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null) {
-                localClientId = NetworkManager.Singleton.LocalClient.ClientId;
-            }
-
-            if(isHolder) {
+            if(OwnerClientId != evt.HolderClientId) return;
+            if(IsOwner) {
+                _pickupPending = false;
+                if(_currentHopballController != hopball) return;
                 PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.HideWorldWeapon);
                 SetupWorldHopballVisual(true, energyRatio);
                 PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.ShowBothHolsters);
@@ -533,7 +541,6 @@ namespace Game.Hopball {
                 }
             } else {
                 SetupWorldHopballVisual(false, energyRatio);
-                if(OwnerClientId != evt.HolderClientId || localClientId == evt.HolderClientId) return;
                 EnablePlayerTarget();
                 PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.ShowBothHolsters);
                 PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.HideWorldWeapon);
@@ -545,8 +552,14 @@ namespace Game.Hopball {
 
         private void OnHopballDropPresentation(HopballDropPresentationEvent evt) {
             if(evt == null || OwnerClientId != evt.HolderClientId) return;
-            if(_playerTarget != null) {
-                _playerTarget.enabled = false;
+            if(_playerTarget != null) _playerTarget.enabled = false;
+            // Manual and weapon-switch drops have already released the local reference.
+            // An authority-initiated death drop still needs to clear the owner's hands.
+            if(IsOwner && IsHoldingHopball) {
+                ClearHopballReference();
+                DestroyFpVisual();
+                DestroyWorldVisual();
+                DestroyArmImmediate();
             }
         }
 
@@ -1004,9 +1017,6 @@ namespace Game.Hopball {
             if(!hopball.IsEquipped || hopball.HolderController == null ||
                hopball.HolderController.OwnerClientId != OwnerClientId) return;
 
-            _currentHopballController = null;
-            PublishHopballHoldStateChanged(false);
-
             var dropPosition = playerController.Position + Vector3.up * 1.5f;
             var dropRotation = playerController.Rotation;
 
@@ -1014,32 +1024,14 @@ namespace Game.Hopball {
             var deathVelocity = Vector3.zero;
 
             if(HopballSpawnManager.Instance != null) {
-                HopballSpawnManager.Instance.RequestDropAuthority(new HopballSpawnManager.HopballDropRequest {
+                HopballSpawnManager.Instance.DropOnDeath(new HopballSpawnManager.HopballDropRequest {
                     HopballRef = hopball.NetworkObject,
                     DropPosition = dropPosition,
                     DropRotation = dropRotation,
                     PlayerVelocity = deathVelocity,
                     DropReason = HopballDropReason.PlayerDeath.ToString()
-                });
+                }, OwnerClientId);
             }
-
-            CleanupAndRestoreWeaponsClientRpc();
-        }
-
-        /// <summary>
-        /// Client RPC to clean up visuals and restore weapons after death drop.
-        /// </summary>
-        [ClientRpc]
-        private void CleanupAndRestoreWeaponsClientRpc() {
-            // Only cleanup on the owner's client
-            if(!IsOwner) return;
-
-            // Destroy visuals
-            DestroyFpVisual();
-            DestroyWorldVisual();
-            // Destroy arm immediately (death case, can't wait for animation)
-            DestroyArmImmediate();
-            // Do not restore weapon visuals here, death flow handles showing weapons when appropriate
         }
 
         /// <summary>
@@ -1052,6 +1044,7 @@ namespace Game.Hopball {
             PublishHopballHoldStateChanged(false);
             HopballController.VisualStateChanged -= OnHopballVisualStateChanged;
 
+            if(_playerTarget != null) _playerTarget.enabled = false;
             if(IsOwner) {
                 EventBus.Publish(new HopballDissolvedEvent(OwnerClientId));
                 DestroyFpVisual();
@@ -1059,7 +1052,6 @@ namespace Game.Hopball {
                 if(postMatchTransitionActive) DestroyArmImmediate();
                 PublishHopballWeaponPresentationRequest(HopballWeaponPresentationAction.RestoreAfterDrop);
                 TransitionToWeaponLayers();
-                if(_playerTarget != null) _playerTarget.enabled = false;
             } else {
                 DestroyWorldVisual();
             }
@@ -1074,7 +1066,7 @@ namespace Game.Hopball {
         }
 
         private void TrackHeldHopballProgression() {
-            if(!IsOwner || !IsHoldingHopball) return;
+            if(!IsOwner || !IsHoldingHopball || _pickupPending) return;
 
             _heldHopballProgressionSeconds += Time.deltaTime;
             if(_heldHopballProgressionSeconds < HopballHeldTimeProgressionChunkSeconds) return;
@@ -1097,6 +1089,7 @@ namespace Game.Hopball {
 
         private void PublishHopballHoldStateChanged(bool isHoldingHopball) {
             if(!isHoldingHopball) {
+                _pickupPending = false;
                 FlushHeldHopballProgression();
             } else {
                 _heldHopballProgressionSeconds = 0f;

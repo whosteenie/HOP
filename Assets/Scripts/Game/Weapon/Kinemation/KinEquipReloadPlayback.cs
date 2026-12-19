@@ -28,7 +28,7 @@ namespace Game.Weapon.Kinemation {
             typeof(FPSWeapon).GetField("weaponAnimator", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private static readonly FieldInfo Pdw90SmoothAmmoWeightField =
-            typeof(Pdw90Animation).GetField("_smoothAmmoWeight", BindingFlags.Instance | BindingFlags.NonPublic);
+            typeof(PDW90Animation).GetField("_smoothAmmoWeight", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private readonly IKinDriverResolverContext _context;
         private readonly KinActiveWeaponResolver _resolver;

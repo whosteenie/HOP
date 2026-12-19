@@ -86,6 +86,8 @@ namespace Network.Session {
             try {
                 await LobbyService.Instance.RemovePlayerAsync(lobby.Id, targetUgsId);
                 var updated = await LobbyService.Instance.GetLobbyAsync(lobby.Id);
+                if(!SessionMatchLobby.CanAcceptSnapshot(lobby.Id, ctx.UgsPartyLobby, updated,
+                       ctx.IsLeaving, ctx.IsShuttingDown)) return;
                 ctx.SetUgsPartyLobby(updated);
                 DevLog.Log($"[SessionManager] Kicked party member SteamId '{targetSteamId.Value}' from UGS party.");
                 ctx.NotifyPartyStateChanged();
@@ -101,6 +103,8 @@ namespace Network.Session {
             try {
                 var update = new UpdateLobbyOptions { HostId = targetUgsId };
                 var updated = await LobbyService.Instance.UpdateLobbyAsync(lobby.Id, update);
+                if(!SessionMatchLobby.CanAcceptSnapshot(lobby.Id, ctx.UgsPartyLobby, updated,
+                       ctx.IsLeaving, ctx.IsShuttingDown)) return;
                 ctx.SetUgsPartyLobby(updated);
 
                 if(ctx.CurrentLobby.HasValue && ctx.CurrentLobby.Value.Owner.Id == SteamClient.SteamId) {

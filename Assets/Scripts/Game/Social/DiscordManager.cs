@@ -10,6 +10,7 @@ namespace Game.Social {
         public static DiscordManager Instance { get; private set; }
 
         private Client _discord;
+        private AuthTicket _pendingSteamTicket;
         private const long AppId = 1467433546963619916;
         private const string DiscordSteamWebIdentity = "discord";
         private bool _isReady;
@@ -110,6 +111,7 @@ namespace Game.Social {
             }
 
             _isConnecting = true;
+            var submitted = false;
 
             try {
                 if (!SteamClient.IsValid || !SteamClient.IsLoggedOn) {
@@ -117,14 +119,15 @@ namespace Game.Social {
                     return;
                 }
 
-                var steamTicket = await SteamUser.GetAuthTicketForWebApiAsync(DiscordSteamWebIdentity);
+                _pendingSteamTicket = await SteamUser.GetAuthTicketForWebApiAsync(DiscordSteamWebIdentity);
+                if (_discord == null) return;
+                var steamTicket = _pendingSteamTicket;
                 if (steamTicket?.Data == null || steamTicket.Data.Length == 0) {
                     DevLog.LogWarning("[DiscordManager] Failed to get Steam web auth ticket for Discord auth.");
                     return;
                 }
 
                 var externalAuthToken = ToHexString(steamTicket.Data);
-                steamTicket.Cancel();
 
                 if (string.IsNullOrEmpty(externalAuthToken)) {
                     DevLog.LogWarning("[DiscordManager] Steam web auth ticket for Discord auth was empty.");
@@ -136,10 +139,22 @@ namespace Game.Social {
                     AuthenticationExternalAuthType.SteamSessionTicket,
                     externalAuthToken,
                     OnProvisionalToken);
+                submitted = true;
             } catch (Exception e) {
                 DevLog.LogWarning($"[DiscordManager] Failed to begin Discord authentication: {e.Message}");
-                _isConnecting = false;
+            } finally {
+                // Once submitted, the asynchronous Discord callback owns cleanup.
+                if (!submitted) {
+                    _isConnecting = false;
+                    ReleaseSteamTicket();
+                }
             }
+        }
+
+        private void ReleaseSteamTicket() {
+            var ticket = _pendingSteamTicket;
+            _pendingSteamTicket = null;
+            if (SteamClient.IsValid) ticket?.Cancel();
         }
 
         private void OnProvisionalToken(
@@ -149,6 +164,8 @@ namespace Game.Social {
             AuthorizationTokenType tokenType,
             int expiresIn,
             string scopes) {
+            ReleaseSteamTicket();
+            if (_discord == null) return;
             if (!result.Successful()) {
                 _isConnecting = false;
                 DevLog.LogWarning(
@@ -252,11 +269,20 @@ namespace Game.Social {
             return new string(chars);
         }
 
-        private void OnApplicationQuit() {
-            if(_discord == null) return;
-            _discord.Dispose();
+        private void OnApplicationQuit() => Shutdown();
+
+        private void OnDestroy() {
+            if (Instance != this) return;
+            Instance = null;
+            Shutdown();
+        }
+
+        private void Shutdown() {
+            var discord = _discord;
             _discord = null;
             _isReady = false;
+            ReleaseSteamTicket();
+            discord?.Dispose();
         }
     }
 }

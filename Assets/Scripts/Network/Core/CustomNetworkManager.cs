@@ -234,9 +234,7 @@ namespace Network.Core {
         }
 
         private void EnsureNetworkObjectVisibleToAll(NetworkObject networkObject, string context) {
-            if(networkObject == null || !networkObject.IsSpawned || _networkManager == null) {
-                return;
-            }
+            if(!NetworkAuthority.NeedsExplicitVisibility(networkObject, _networkManager)) return;
 
             var newlyShownCount = 0;
             foreach(var observerClientId in _networkManager.ConnectedClientsIds) {

@@ -141,8 +141,13 @@ namespace Game.Weapon.Core {
                 return;
             }
 
-            if(shooterWeaponManager.CurrentWeaponIndex != weaponIndex) {
-                AntiCheatLogger.LogInvalidDamage(shooterId, "weapon index mismatch");
+            // Use the same replicated slot as shot registration while local presentation catches up.
+            var shooterState = Game.Match.MatchPlayerStateProxy.GetForPlayer(shooterId);
+            var expectedIndex = shooterState != null && shooterState.equippedWeaponIndex.Value >= 0
+                ? shooterState.equippedWeaponIndex.Value : shooterWeaponManager.CurrentWeaponIndex;
+            if(expectedIndex != weaponIndex) {
+                AntiCheatLogger.LogInvalidDamage(shooterId,
+                    $"weapon index mismatch received={weaponIndex} expected={expectedIndex} local={shooterWeaponManager.CurrentWeaponIndex} proxy={shooterState != null}");
                 return;
             }
 
@@ -308,30 +313,5 @@ namespace Game.Weapon.Core {
             weaponManager.ResetAllWeaponAmmoOnAuthority();
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void RequestRespawnServerRpc(NetworkObjectReference playerRef, RpcParams rpcParams = default) {
-            if(!NetworkAuthority.HasGlobalAuthority(this)) {
-                return;
-            }
-
-            var senderClientId = rpcParams.Receive.SenderClientId;
-
-            if(!playerRef.TryGet(out var playerObject) || playerObject == null) {
-                return;
-            }
-
-            var player = playerObject.GetComponent<IWeaponCombatParticipant>();
-            if(player == null) {
-                return;
-            }
-
-            if(player.OwnerClientId != senderClientId) {
-                AntiCheatLogger.LogAuthorityViolate("MatchCombatAuthority.RequestRespawnServerRpc",
-                    senderClientId);
-                return;
-            }
-
-            player.ProcessRespawnRequest();
-        }
     }
 }

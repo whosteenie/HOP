@@ -63,7 +63,6 @@ namespace Game.Match {
         private const float AssumedCharacterHeight = 1.9f;
 
         public bool PostMatchFlowStarted { get; private set; }
-        private SpawnPoint.Team _winningTeam = SpawnPoint.Team.None;
         private bool _matchEndedEventsBound;
         private bool _sessionOwnerCallbacksRegistered;
         private bool HasPostMatchAuthority => NetworkAuthority.HasGlobalAuthority(this);
@@ -253,71 +252,39 @@ namespace Game.Match {
         }
 
         private void OnMatchEnded(MatchEndedEvent _) {
-            BeginPostMatchFromTimer();
+            if(!HasPostMatchAuthority || PostMatchFlowStarted) return;
+
+            var settings = MatchSettingsManager.Instance;
+            var mode = settings != null ? settings.selectedGameModeId : string.Empty;
+            var a = 0;
+            var b = 0;
+            if((mode is "Team Deathmatch" or "Hopball" or "KOTH") && !MatchObjectiveScoreResolver.TryGetTeamScores(mode, out a, out b)) {
+                DevLog.LogError($"[PostMatchManager] Missing final scores for {mode}. No victory bonus awarded.");
+            }
+            var players = ResolveActivePlayerStates().Select(p => new MatchResults.Entry {
+                ClientId = p.RepresentedClientId, Name = p.playerName.Value.ToString(),
+                TeamId = (SpawnPoint.Team)p.teamId.Value, Kills = p.kills.Value, Damage = p.damageDealt.Value,
+                TaggedMilliseconds = p.TaggedMilliseconds, Tags = p.tags.Value, AverageSpeed = p.averageVelocity.Value
+            });
+            var (podium, awards) = MatchResults.Resolve(mode, players, a, b);
+            StartPostMatchLocally();
+            StartCoroutine(PostMatchSequence(mode, podium, awards));
         }
 
-        /// <summary>
-        /// Called from MatchTimerManager on the server when the timer hits 0.
-        /// </summary>
-        private void BeginPostMatchFromTimer() {
-            if(!HasPostMatchAuthority) {
-                DevLog.LogWarning("[PostMatchManager] BeginPostMatchFromTimer called without match authority.");
-                return;
-            }
-
-            // Prevent post-match from starting during pre-match countdown
-            if(MatchTimerManager.Instance != null &&
-               MatchTimerManager.Instance.CurrentState is MatchLifecycleState.WaitingForPlayers or MatchLifecycleState.Countdown) {
-                DevLog.LogWarning("[PostMatchManager] Cannot start post-match during pre-match countdown!");
-                return;
-            }
-
-            if(PostMatchFlowStarted) {
-                DevLog.LogWarning("[MatchTimerManager] Post match is already started!");
-                return;
-            }
-
-            ResetPostMatchUiState();
+        private void StartPostMatchLocally() {
+            if(PostMatchFlowStarted) return;
             PostMatchFlowStarted = true;
             EventBus.Publish(new PostMatchStartedEvent());
-            StartCoroutine(PostMatchSequence());
         }
 
-        /// <summary>
-        /// Called from HopballSpawnManager when a team reaches the win score.
-        /// </summary>
-        public void BeginPostMatchFromScore(SpawnPoint.Team winningTeam) {
-            if(!HasPostMatchAuthority) {
-                DevLog.LogWarning("[PostMatchManager] BeginPostMatchFromScore called without match authority.");
-                return;
-            }
-
-            if(PostMatchFlowStarted) {
-                DevLog.LogWarning("[PostMatchManager] Post match is already started!");
-                return;
-            }
-
-            ResetPostMatchUiState();
-            _winningTeam = winningTeam;
-            PostMatchFlowStarted = true;
-            EventBus.Publish(new PostMatchStartedEvent());
-            StartCoroutine(PostMatchSequence());
-        }
-
-        private IEnumerator PostMatchSequence() {
-            // 1) Tell all clients to fade to black + hide HUD bits
+        private IEnumerator PostMatchSequence(string mode, MatchResults.Entry[] podium, MatchResults.Award[] awards) {
             FadeToPodiumClientRpc();
-
-            // 1b) Announce results and award XP
-            // We need to fetch the winner if we came from score.
-            // Note: Currently PostMatchSequence doesn't know the winner if called via Coroutine from StartCoroutine(PostMatchSequence()).
-            // Implementation Gaps: We need to store the winning team in a member variable before starting sequence.
-            AnnounceMatchResultClientRpc(_winningTeam);
+            AnnounceMatchResultClientRpc(mode, awards);
 
             yield return new WaitForSeconds(fadeDuration + fadeBuffer);
 
             // 2) On server: compute top 3 and teleport them
-            SetupTopThreeOnServer();
+            SetupTopThreeOnServer(podium, mode == "Gun Tag");
 
             // 3) Switch everyone to the podium camera & fade back in
             ActivatePodiumCameraClientRpc();
@@ -333,39 +300,12 @@ namespace Game.Match {
         /// Server-side: pick top 3 players, teleport them to podium anchors,
         /// and face them toward the podium camera. Also hide non-top3 visuals.
         /// </summary>
-        private void SetupTopThreeOnServer() {
+        private void SetupTopThreeOnServer(MatchResults.Entry[] podium, bool isTagMode) {
             var allPlayers = ResolveActivePlayerStates().ToList();
-
-            if(allPlayers.Count == 0) return;
-
-            // Check if we're in Tag mode
-            var matchSettings = MatchSettingsManager.Instance;
-            var isTagMode = matchSettings != null && matchSettings.selectedGameModeId == "Gun Tag";
-
-            // Sort by appropriate stat based on gamemode
-            List<MatchPlayerStateProxy> sorted;
-            if(isTagMode) {
-                // Tag mode: sort by time tagged (lowest first), then by tags as tie-breaker
-                sorted = allPlayers
-                    .OrderBy(p => p.timeTagged.Value)
-                    .ThenByDescending(p => p.tags.Value)
-                    .ToList();
-            } else {
-                // Normal mode: sort by kills descending, then by damage as tie-breaker
-                sorted = allPlayers
-                    .OrderByDescending(p => p.kills.Value)
-                    .ThenByDescending(p => p.damageDealt.Value)
-                    .ToList();
-            }
-
-            var topThree = new List<MatchPlayerStateProxy>();
-            if(sorted.Count > 0) topThree.Add(sorted[0]);
-            if(sorted.Count > 1) topThree.Add(sorted[1]);
-            if(sorted.Count > 2) topThree.Add(sorted[2]);
-
+            var topThree = podium.Select(p => MatchPlayerStateProxy.GetForPlayer(p.ClientId)).ToList();
             foreach(var player in topThree) {
                 if(player == null) continue;
-                EventBus.Publish(new PostMatchPodiumPrepareRequestedEvent(player.representedClientId.Value));
+                EventBus.Publish(new PostMatchPodiumPrepareRequestedEvent(player.RepresentedClientId));
             }
 
             // Zero out momentum only after blackout is fully active.
@@ -400,31 +340,16 @@ namespace Game.Match {
                     isOnPodium));
             }
 
-            var firstName = topThree.Count > 0 ? topThree[0].playerName.Value.ToString() : string.Empty;
-            var firstScore = 0;
-            if(topThree.Count > 0) {
-                firstScore = isTagMode ? topThree[0].timeTagged.Value : topThree[0].kills.Value;
-            }
-
-            var secondName = topThree.Count > 1 ? topThree[1].playerName.Value.ToString() : string.Empty;
-            var secondScore = 0;
-            if(topThree.Count > 1) {
-                secondScore = isTagMode ? topThree[1].timeTagged.Value : topThree[1].kills.Value;
-            }
-
-            var thirdName = topThree.Count > 2 ? topThree[2].playerName.Value.ToString() : string.Empty;
-            var thirdScore = 0;
-            if(topThree.Count > 2) {
-                thirdScore = isTagMode ? topThree[2].timeTagged.Value : topThree[2].kills.Value;
-            }
-
-            UpdatePodiumUiClientRpc(firstName, firstScore, secondName, secondScore, thirdName, thirdScore);
+            string Name(int i) => i < podium.Length ? podium[i].Name : string.Empty;
+            int Score(int i) => i >= podium.Length ? 0 : isTagMode ? (int)(podium[i].TaggedMilliseconds / 1000L) : podium[i].Kills;
+            UpdatePodiumUiClientRpc(Name(0), Score(0), Name(1), Score(1), Name(2), Score(2));
         }
 
         // --- CLIENT RPCs ---
         /// <summary>Fades to black and prepares HUD for podium (all clients).</summary>
         [Rpc(SendTo.Everyone)]
         private void FadeToPodiumClientRpc() {
+            StartPostMatchLocally();
             try {
                 EnsureUiReferencesBound();
                 ResetPostMatchUiState();
@@ -449,59 +374,17 @@ namespace Game.Match {
 
         [Rpc(SendTo.Everyone)]
         // ReSharper disable once MemberCanBeMadeStatic.Local
-        private void AnnounceMatchResultClientRpc(SpawnPoint.Team winningTeam) {
-            if(NetworkManager.Singleton == null || NetworkManager.Singleton.LocalClient == null) return;
-
-            var localClientId = NetworkManager.Singleton.LocalClientId;
-            const int matchCompletionXp = 100;
-            var bonusXp = 0;
-            var didWin = false;
-            var didLose = false;
-            var placement = 0;
-            var recordMatchCompletion = false;
-            var averageSpeed = 0f;
-
-            var localTeam = SpawnPoint.Team.None;
-            var localState = MatchPlayerStateProxy.GetForPlayer(localClientId);
-            if(localState != null) {
-                localTeam = (SpawnPoint.Team)localState.teamId.Value;
+        private void AnnounceMatchResultClientRpc(string mode, MatchResults.Award[] awards) {
+            if(NetworkManager.Singleton == null) return;
+            var localId = NetworkManager.Singleton.LocalClientId;
+            foreach(var award in awards) {
+                if(award.ClientId != localId) continue;
+                var won = award.Result == MatchResults.Outcome.Win;
+                EventBus.Publish(new MatchProgressionResolvedEvent(localId, 100, won ? 500 : 0, won,
+                    award.Result == MatchResults.Outcome.Loss, mode, award.Placement,
+                    !string.IsNullOrEmpty(mode), award.AverageSpeed));
+                return;
             }
-
-            var matchSettings = MatchSettingsManager.Instance;
-            var isTrackedGamemode = matchSettings != null &&
-                                    matchSettings.selectedGameModeId is "Team Deathmatch" or "Hopball" or "KOTH";
-
-            if(isTrackedGamemode && localTeam != SpawnPoint.Team.None) {
-                if(localTeam == winningTeam) {
-                    bonusXp = 500;
-                    didWin = true;
-                } else if(winningTeam != SpawnPoint.Team.None) {
-                    didLose = true;
-                }
-
-                recordMatchCompletion = matchSettings != null;
-            } else {
-                if(TryGetLocalFfaPlacement(matchSettings != null && matchSettings.selectedGameModeId == "Gun Tag",
-                       out var rank)) {
-                    placement = rank;
-                    if(rank == 1) {
-                        bonusXp = 500;
-                        didWin = true;
-                    } else {
-                        didLose = true;
-                    }
-
-                    recordMatchCompletion = matchSettings != null;
-                }
-            }
-
-            if(localState != null) {
-                averageSpeed = localState.averageVelocity.Value;
-            }
-
-            EventBus.Publish(new MatchProgressionResolvedEvent(localClientId, matchCompletionXp, bonusXp, didWin,
-                didLose, matchSettings != null ? matchSettings.selectedGameModeId : null, placement,
-                recordMatchCompletion, averageSpeed));
         }
 
         /// <summary>Fades back in from black after podium (all clients).</summary>
@@ -572,36 +455,6 @@ namespace Game.Match {
             killsLabel.text = hasPlayer ? kills.ToString() : "0";
         }
 
-        private static bool TryGetLocalFfaPlacement(bool isTagMode, out int placement) {
-            placement = 0;
-
-            var localClient = NetworkManager.Singleton.LocalClient;
-            if(localClient?.PlayerObject == null) return false;
-
-            var sortedPlayers = ResolveActivePlayerStates()
-                .OrderBy(p => isTagMode ? GetTagSortScore(p) : -p.kills.Value)
-                .ThenBy(p => p.representedClientId.Value)
-                .ToList();
-
-            var totalPlayers = sortedPlayers.Count;
-            if(totalPlayers == 0) return false;
-
-            for(var i = 0; i < sortedPlayers.Count; i++) {
-                if(sortedPlayers[i].representedClientId.Value != localClient.ClientId) continue;
-                placement = i + 1;
-                return true;
-            }
-
-            return false;
-        }
-
-        private static int GetTagSortScore(MatchPlayerStateProxy player) {
-            return player != null ? player.timeTagged.Value : int.MaxValue;
-        }
-
-        /// <summary>
-        /// Hides only the in-game HUD elements, but leaves pause/scoreboard usable.
-        /// </summary>
         private void HideInGameHudForPostMatch() {
             EnsureUiReferencesBound();
 
@@ -829,8 +682,10 @@ namespace Game.Match {
         }
 
         private static IEnumerable<MatchPlayerStateProxy> ResolveActivePlayerStates() {
+            var manager = NetworkManager.Singleton;
             return MatchPlayerStateProxy.GetAllStates()
-                .Where(state => state != null && state.NetworkObject != null && state.NetworkObject.IsSpawned);
+                .Where(state => state != null && state.IsSpawned && manager != null &&
+                                manager.ConnectedClientsIds.Contains(state.RepresentedClientId));
         }
 
         private static void TryDetachPlayerObjectFromParent(ulong ownerClientId) {

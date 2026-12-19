@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Diagnostics;
 using Network.Contracts;
@@ -88,8 +89,10 @@ namespace Network.Session {
             if(string.IsNullOrEmpty(localUgsId)) return;
             try {
                 var opts = BuildReadyPlayerOptions();
-                var updated = await LobbyService.Instance.UpdatePlayerAsync(ctx.UgsMatchLobby.Id, localUgsId, opts);
-                ctx.SetUgsMatchLobby(updated);
+                var id = ctx.UgsMatchLobby.Id;
+                var updated = await LobbyService.Instance.UpdatePlayerAsync(id, localUgsId, opts);
+                if(!CanApplyLobbyUpdate(id, ctx.UgsMatchLobby?.Id, updated?.Id, ctx.IsLeaving, ctx.IsShuttingDown)) return;
+                if(updated.Version >= ctx.UgsMatchLobby.Version) ctx.SetUgsMatchLobby(updated);
                 snapshotActions.UgsLocalReadySubmitted = true;
                 if(Debug.isDebugBuild) DevLog.Log("[SessionManager] Host marked as ready");
             } catch(Exception ex) {
@@ -203,8 +206,10 @@ namespace Network.Session {
 
         /// <summary>Joins a match lobby by id, subscribes to events, and applies initial snapshot.</summary>
         public async UniTask<bool> JoinMatchLobbyByIdAsync(ISessionContext ctx, IPartySessionActions partyActions,
-            ILobbyEventActions lobbyEventActions, IMatchSnapshotActions snapshotActions, string lobbyId) {
+            ILobbyEventActions lobbyEventActions, IMatchSnapshotActions snapshotActions, string lobbyId,
+            CancellationToken ct = default) {
             await ctx.EnsureSignedInAsync();
+            if(ct.IsCancellationRequested) return false;
             if(string.IsNullOrEmpty(lobbyId)) {
                 if(Debug.isDebugBuild) DevLog.LogWarning("[SessionManager] JoinMatchLobbyByIdAsync called with an empty lobby id.");
                 return false;
@@ -230,8 +235,22 @@ namespace Network.Session {
                 return false;
             }
 
+            if(ct.IsCancellationRequested) {
+                // The service can finish a join after cancellation. Never evict a newer active join.
+                if(ctx.UgsMatchLobby?.Id != matchLobby.Id) await LeaveMatchLobbyAsync(matchLobby.Id);
+                return false;
+            }
+
             ctx.SetUgsMatchLobby(matchLobby);
             await EnsureMatchLobbySubscriptionAsync(ctx, lobbyEventActions, "JoinMatchLobbyByIdAsync");
+            if(ct.IsCancellationRequested) {
+                if(ReferenceEquals(ctx.UgsMatchLobby, matchLobby)) {
+                    ctx.SetUgsMatchLobby(null);
+                    await UnsubscribeMatchLobbyAsync(lobbyEventActions, "CancelledMatchJoin");
+                    if(ctx.UgsMatchLobby?.Id != matchLobby.Id) await LeaveMatchLobbyAsync(matchLobby.Id);
+                }
+                return false;
+            }
             partyActions.TryJoinVoiceForActiveMatch("JoinMatchLobbyByIdAsync");
             ctx.UpdateSteamRichPresence();
             if(Debug.isDebugBuild) {
@@ -308,7 +327,7 @@ namespace Network.Session {
         /// <summary>
         /// Call from SessionManager.Update(). Runs SynchronizingLoad watchdog, backfill refresh, and party/match heartbeats.
         /// </summary>
-        public void Tick(ISessionContext ctx) {
+        public void Tick(ISessionContext ctx, IMatchSnapshotActions snapshots, ILobbyEventActions events) {
             if(ctx.IsLeaving || ctx.IsShuttingDown) return;
             if(ctx.UgsPartyLobby == null && ctx.UgsMatchLobby == null) return;
 
@@ -325,6 +344,13 @@ namespace Network.Session {
             if(!(Time.unscaledTime >= _nextUgsHeartbeatTime)) return;
             _nextUgsHeartbeatTime = Time.unscaledTime + UgsHeartbeatIntervalSeconds;
 
+            CheckMatchSnapshot(ctx, snapshots, events);
+            var party = _partySubscription;
+            if(ctx.UgsMatchLobby == null && ctx.Phase != SessionPhase.InGame &&
+               IsCurrentParty(ctx, party) && party.Events != null &&
+               !party.Refreshing && Time.unscaledTime >= party.NextCheck) {
+                ctx.LaunchSessionTask(RefreshPartyAsync(ctx, snapshots, party, "poll"), "PartyLobby/Refresh");
+            }
             if(!IsBackfillEligibilityUpdateInFlight) {
                 ctx.LaunchSessionTask(RefreshBackfillEligibilityAsync(ctx, force: false),
                     "RefreshBackfillEligibility");
@@ -388,6 +414,12 @@ namespace Network.Session {
             }
         }
 
+        // The service request may have started before the player left or switched lobbies.
+        public static bool CanApplyLobbyUpdate(string requestedId, string currentId, string returnedId,
+            bool leaving, bool shuttingDown) =>
+            !leaving && !shuttingDown && !string.IsNullOrEmpty(requestedId) &&
+            currentId == requestedId && returnedId == requestedId;
+
         private static async UniTask<bool> TryUpdateBackfillAsync(ISessionContext ctx, bool allowed, string reason, string context) {
             var matchLobby = ctx.UgsMatchLobby;
             if(matchLobby == null || string.IsNullOrEmpty(matchLobby.Id) || matchLobby.Data == null) return false;
@@ -399,7 +431,9 @@ namespace Network.Session {
                     }
                 };
                 var updated = await LobbyService.Instance.UpdateLobbyAsync(matchLobby.Id, update);
-                ctx.SetUgsMatchLobby(updated);
+                if(!CanApplyLobbyUpdate(matchLobby.Id, ctx.UgsMatchLobby?.Id, updated?.Id,
+                       ctx.IsLeaving, ctx.IsShuttingDown)) return false;
+                if(updated.Version >= ctx.UgsMatchLobby.Version) ctx.SetUgsMatchLobby(updated);
                 if(Debug.isDebugBuild)
                     DevLog.Log($"[SessionManager] Updated public match backfill gate ({context}) allowed={allowed} reason='{reason}'.");
                 return true;
@@ -440,7 +474,9 @@ namespace Network.Session {
                 }
                 var update = new UpdateLobbyOptions { Data = data };
                 var updated = await LobbyService.Instance.UpdateLobbyAsync(matchLobbyId, update);
-                ctx.SetUgsMatchLobby(updated);
+                if(!CanApplyLobbyUpdate(matchLobbyId, ctx.UgsMatchLobby?.Id, updated?.Id,
+                       ctx.IsLeaving, ctx.IsShuttingDown)) return false;
+                if(updated.Version >= ctx.UgsMatchLobby.Version) ctx.SetUgsMatchLobby(updated);
                 if(visibility == DataObject.VisibilityOptions.Public)
                     LogPublicLobbySnapshot(updated, $"StateUpdate/{context}");
                 return true;
@@ -634,32 +670,116 @@ namespace Network.Session {
 
         #region Players-ready waiter (moved from SessionManager)
 
+        private const float ReadyCheckInterval = 3f;
+        private string _recoverLobbyId;
+        private int _recoverThroughVersion;
+        private float _nextSnapshotCheck;
+        private string _refreshInFlight;
+        private int _matchGeneration;
+
+        // The SDK applies index-based edits in place. Never expose an incomplete patch to
+        // the readiness check, even when an edit throws after modifying a player.
+        public static Lobby ApplyContiguousChange(Lobby current, int version, Action<Lobby> apply) {
+            if(version <= current.Version) return current;
+            if(version - current.Version != 1) return null;
+            var players = current.Players?.ConvertAll(p => p == null ? null : new Player(
+                p.Id, p.ConnectionInfo, p.Data == null ? null : new Dictionary<string, PlayerDataObject>(p.Data),
+                p.AllocationId, p.Joined, p.LastUpdated, p.Profile));
+            var copy = new Lobby(current.Id, current.LobbyCode, current.Upid, current.EnvironmentId,
+                current.Name, current.MaxPlayers, current.AvailableSlots, current.IsPrivate, current.IsLocked,
+                players, current.Data == null ? null : new Dictionary<string, DataObject>(current.Data),
+                current.HostId, current.Created, current.LastUpdated, current.Version, current.HasPassword);
+            apply(copy);
+            return copy.Version == version ? copy : null;
+        }
+
+        public static bool CanAcceptSnapshot(string requestedId, Lobby current, Lobby response,
+            bool leaving, bool shuttingDown) =>
+            CanApplyLobbyUpdate(requestedId, current?.Id, response?.Id, leaving, shuttingDown) &&
+            response.Version >= current.Version;
+
+        private void CheckMatchSnapshot(ISessionContext ctx, IMatchSnapshotActions actions, ILobbyEventActions events) {
+            var lobby = ctx.UgsMatchLobby;
+            if(lobby == null || _refreshInFlight != null || ctx.IsLeaving || ctx.IsShuttingDown ||
+               ctx.SessionLifetimeToken.IsCancellationRequested) return;
+            var recovering = _recoverLobbyId == lobby.Id;
+            var waiting = _playersReadyLobbyId == lobby.Id ||
+                (ctx.Phase == SessionPhase.SynchronizingLoad && !actions.UgsClientStartedForMatch &&
+                 !IsLocalPlayerLobbyHost(lobby));
+            if(!recovering && !waiting) {
+                _nextSnapshotCheck = 0f;
+                return;
+            }
+            if(!recovering && _nextSnapshotCheck == 0f) _nextSnapshotCheck = Time.unscaledTime + ReadyCheckInterval;
+            if(Time.unscaledTime < _nextSnapshotCheck) return;
+            _refreshInFlight = lobby.Id;
+            _nextSnapshotCheck = Time.unscaledTime + ReadyCheckInterval;
+            ctx.LaunchSessionTask(RefreshMatchSnapshotAsync(ctx, actions, events, lobby.Id, _matchGeneration),
+                "MatchLobby/RefreshSnapshot");
+        }
+
+        private async UniTask RefreshMatchSnapshotAsync(ISessionContext ctx, IMatchSnapshotActions actions,
+            ILobbyEventActions events, string id, int generation) {
+            try {
+                Lobby fresh;
+                try {
+                    fresh = await LobbyService.Instance.GetLobbyAsync(id);
+                } catch(Exception ex) {
+                    if(generation != _matchGeneration || ctx.IsLeaving || ctx.IsShuttingDown) return;
+                    if(ex is LobbyServiceException { Reason: LobbyExceptionReason.RateLimited })
+                        _nextSnapshotCheck = Time.unscaledTime + 6f;
+                    if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 5f))
+                        DevLog.LogWarning($"[MatchSync] Snapshot refresh failed for {id}: {ex.Message}");
+                    return;
+                }
+                if(generation != _matchGeneration || ctx.SessionLifetimeToken.IsCancellationRequested ||
+                   !CanAcceptSnapshot(id, ctx.UgsMatchLobby, fresh, ctx.IsLeaving, ctx.IsShuttingDown)) return;
+                ctx.SetUgsMatchLobby(fresh);
+                if(Debug.isDebugBuild)
+                    DevLog.Log($"[MatchSync] Refreshed lobby={id} version={fresh.Version} players={fresh.Players?.Count}");
+                ProcessMatchSnapshot(ctx, actions, events, "MatchLobby/RefreshSnapshot");
+            } finally {
+                if(generation == _matchGeneration) _refreshInFlight = null;
+            }
+        }
+
+        private void ProcessMatchSnapshot(ISessionContext ctx, IMatchSnapshotActions actions,
+            ILobbyEventActions events, string source) {
+            var lobby = ctx.UgsMatchLobby;
+            if(lobby == null) return;
+            if(_recoverLobbyId == lobby.Id) {
+                if(lobby.Version < _recoverThroughVersion) return;
+                _recoverLobbyId = null;
+                _recoverThroughVersion = 0;
+            }
+            HandleMatchLobbySnapshot(ctx, actions, events, source);
+        }
+
         private UniTaskCompletionSource<bool> _playersReadyWaiter;
         private List<string> _playersReadyExpectedPlayerIds;
         private string _playersReadyLobbyId;
 
-        private static bool AreAllExpectedPlayersReady(Lobby lobby, List<string> expectedPlayerIds) {
+        private enum ReadyStatus { Missing, NotReady, Ready }
+
+        private static ReadyStatus Readiness(Lobby lobby, string id) {
+            var player = lobby?.Players?.Find(p => p != null && p.Id == id);
+            if(player == null) return ReadyStatus.Missing;
+            return player.Data != null && player.Data.TryGetValue(UgsMemberReadyKey, out var ready) &&
+                   ready?.Value == "1" ? ReadyStatus.Ready : ReadyStatus.NotReady;
+        }
+
+        public static bool AreAllExpectedPlayersReady(Lobby lobby, List<string> expectedPlayerIds) {
             if(lobby == null) return false;
             if(expectedPlayerIds == null || expectedPlayerIds.Count == 0) return true;
-            if(lobby.Players == null) return false;
-
             foreach(var id in expectedPlayerIds) {
-                if(string.IsNullOrEmpty(id)) continue;
-
-                Player found = null;
-                foreach(var p in lobby.Players) {
-                    if(p == null || p.Id != id) continue;
-                    found = p;
-                    break;
-                }
-
-                if(found?.Data == null) return false;
-                if(!found.Data.TryGetValue(UgsMemberReadyKey, out var readyObj) || readyObj == null) return false;
-                if(readyObj.Value != "1") return false;
+                if(string.IsNullOrEmpty(id) || Readiness(lobby, id) != ReadyStatus.Ready) return false;
             }
-
             return true;
         }
+
+        private static string DescribeReadiness(Lobby lobby, List<string> ids) =>
+            string.Join(", ", ids.ConvertAll(id => string.IsNullOrEmpty(id) ? "invalid ID" :
+                $"{id.Substring(0, Math.Min(6, id.Length))}={Readiness(lobby, id)}"));
 
         private UniTaskCompletionSource<bool> ArmPlayersReadyWaiter(string lobbyId, List<string> expectedPlayerIds) {
             CompletePlayersReadyWaiter(false);
@@ -696,7 +816,8 @@ namespace Network.Session {
             float timeoutSeconds, string contextLabel) {
             if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.UgsMatchLobby == null) return false;
             if(expectedPlayerIds == null || expectedPlayerIds.Count == 0) return true;
-            if(AreAllExpectedPlayersReady(ctx.UgsMatchLobby, expectedPlayerIds)) return true;
+            if(_recoverLobbyId != ctx.UgsMatchLobby.Id &&
+               AreAllExpectedPlayersReady(ctx.UgsMatchLobby, expectedPlayerIds)) return true;
 
             var waiter = ArmPlayersReadyWaiter(ctx.UgsMatchLobby.Id, expectedPlayerIds);
             TryCompletePlayersReadyWaiterFromLobby(ctx.UgsMatchLobby);
@@ -710,9 +831,12 @@ namespace Network.Session {
                 var winner = await UniTask.WhenAny(
                     WaitForReadyAsync(),
                     UniTask.Delay(TimeSpan.FromSeconds(timeoutSeconds), cancellationToken: ctx.SessionLifetimeToken));
-                if(winner == 0 && ready) return true;
-                if(Debug.isDebugBuild)
-                    DevLog.LogWarning($"[SessionManager] Timed out waiting for players ready ({contextLabel}).");
+                if(winner == 0) return ready;
+                if(Debug.isDebugBuild) {
+                    var lobby = ctx.UgsMatchLobby;
+                    DevLog.LogWarning($"[MatchSync] Ready timeout ({contextLabel}) lobby={lobby?.Id} version={lobby?.Version} " +
+                        $"recoverThrough={_recoverThroughVersion} {DescribeReadiness(lobby, expectedPlayerIds)}");
+                }
                 return false;
             } catch(OperationCanceledException) {
                 return false;
@@ -754,7 +878,7 @@ namespace Network.Session {
         }
 
         private void TryCompletePlayersReadyWaiterFromLobby(Lobby lobby) {
-            if(_playersReadyWaiter == null || lobby == null) return;
+            if(_playersReadyWaiter == null || lobby == null || _recoverLobbyId == lobby.Id) return;
             if(!string.Equals(_playersReadyLobbyId, lobby.Id, StringComparison.Ordinal)) return;
             if(!AreAllExpectedPlayersReady(lobby, _playersReadyExpectedPlayerIds)) return;
             _playersReadyWaiter.TrySetResult(true);
@@ -932,7 +1056,10 @@ namespace Network.Session {
         }
 
         public async UniTask StartMatchSyncAsync(ISessionContext ctx, IMatchSnapshotActions actions, ILobbyEventActions lobbyActions, bool skipFadeOut = false) {
-            if(ctx.UgsMatchLobby == null || actions.UgsLocalReadySubmitted || actions.UgsSyncInProgress) return;
+            if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.UgsMatchLobby == null ||
+               actions.UgsLocalReadySubmitted || actions.UgsSyncInProgress) return;
+            var id = ctx.UgsMatchLobby.Id;
+            bool StillCurrent() => !ctx.IsLeaving && !ctx.IsShuttingDown && ctx.UgsMatchLobby?.Id == id;
 
             actions.UgsSyncInProgress = true;
             ctx.SetPhase(SessionPhase.SynchronizingLoad);
@@ -944,6 +1071,7 @@ namespace Network.Session {
                 await actions.FadeOutWithFallbackAsync();
             }
 
+            if(!StillCurrent()) return;
             var localUgsId = AuthenticationService.Instance.PlayerId;
             if(string.IsNullOrEmpty(localUgsId)) {
                 DevLog.LogError("[SessionManager] Cannot submit ready state: local UGS player id is missing.");
@@ -953,25 +1081,31 @@ namespace Network.Session {
 
             try {
                 var opts = BuildReadyPlayerOptions();
-                var updatedLobby = await LobbyService.Instance.UpdatePlayerAsync(ctx.UgsMatchLobby.Id, localUgsId, opts);
-                ctx.SetUgsMatchLobby(updatedLobby);
+                var updatedLobby = await LobbyService.Instance.UpdatePlayerAsync(id, localUgsId, opts);
+                if(!StillCurrent() || updatedLobby?.Id != id) return;
+                if(updatedLobby.Version >= ctx.UgsMatchLobby.Version) ctx.SetUgsMatchLobby(updatedLobby);
                 actions.UgsLocalReadySubmitted = true;
-                TryCompletePlayersReadyWaiterFromLobby(updatedLobby);
+                // LoadingScene can arrive while this update is in flight. Replay the newest
+                // snapshot after local readiness, even if the HTTP response itself is older.
+                ProcessMatchSnapshot(ctx, actions, lobbyActions, "MatchLobby/ReadySubmitted");
             } catch(LobbyServiceException ex) when(ex.Reason == LobbyExceptionReason.RateLimited) {
+                if(!StillCurrent()) return;
                 if(ShouldEmitThrottledLog(ref _nextUgsSyncRateLimitLogTime, 5f)) {
                     DevLog.LogWarning("[SessionManager] Rate limited updating ready state. Retrying shortly...");
                 }
                 ctx.LaunchSessionTask(RetrySubmitReadyStateAsync(ctx, actions, lobbyActions), "StartMatchSynchronization/RetryReady");
             } catch(Exception ex) {
+                if(!StillCurrent()) return;
                 DevLog.LogError($"[SessionManager] Failed to update ready state: {ex.Message}. Aborting to menu...");
                 await actions.LeaveToMainMenuAsync();
             } finally {
-                actions.UgsSyncInProgress = false;
+                if(ctx.UgsMatchLobby?.Id == id) actions.UgsSyncInProgress = false;
             }
         }
 
         private async UniTask RetrySubmitReadyStateAsync(ISessionContext ctx, IMatchSnapshotActions actions, ILobbyEventActions lobbyActions) {
             if(_isRetryingReadySubmission) return;
+            var id = ctx.UgsMatchLobby?.Id;
             _isRetryingReadySubmission = true;
             try {
                 var retryDelayMs = 1000;
@@ -981,6 +1115,7 @@ namespace Network.Session {
                     } catch(OperationCanceledException) {
                         return;
                     }
+                    if(ctx.UgsMatchLobby?.Id != id) return;
                     if(actions.UgsSyncInProgress) {
                         retryDelayMs = Mathf.Min(retryDelayMs + 500, 5000);
                         continue;
@@ -1064,16 +1199,100 @@ namespace Network.Session {
         private const int LobbyEventSubscriptionRetryMaxExponent = 5;
         private const int LobbyEventSubscriptionRetryJitterMs = 250;
 
-        private bool _isSubscribingPartyLobbyEvents;
+        // A new object per subscription also distinguishes leaving and rejoining the same lobby.
+        private sealed class PartySubscription {
+            public readonly string Id;
+            public ILobbyEvents Events;
+            public bool Refreshing;
+            public bool Reconnecting;
+            public bool NeedsInitialSnapshot = true;
+            public int RequiredVersion;
+            public float NextCheck;
+            public float LastVerified = float.NegativeInfinity;
+
+            public PartySubscription(string id) => Id = id;
+        }
+
+        private PartySubscription _partySubscription;
+
+        private bool IsCurrentParty(ISessionContext ctx, PartySubscription party) =>
+            party != null && party == _partySubscription && ctx.UgsPartyLobby?.Id == party.Id &&
+            !ctx.IsLeaving && !ctx.IsShuttingDown && !ctx.SessionLifetimeToken.IsCancellationRequested;
+
+        public async UniTask<bool> VerifyPartyRosterAsync(ISessionContext ctx) {
+            var party = _partySubscription;
+            if(!IsCurrentParty(ctx, party)) return false;
+            if(!party.Refreshing && (party.RequiredVersion > 0 || Time.unscaledTime - party.LastVerified >= 2f))
+                await RefreshPartyAsync(ctx, null, party, "before private match");
+            else if(party.Refreshing) {
+                var deadline = Time.realtimeSinceStartup + 4f;
+                while(IsCurrentParty(ctx, party) && party.Refreshing && Time.realtimeSinceStartup < deadline)
+                    await UniTask.NextFrame();
+            }
+            return IsCurrentParty(ctx, party) && party.RequiredVersion == 0 &&
+                   Time.unscaledTime - party.LastVerified < 2f && IsLocalPlayerLobbyHost(ctx.UgsPartyLobby);
+        }
+
+        public static bool CanAcceptPartyRoster(Lobby current, Lobby snapshot, string partyId, int requiredVersion,
+            string localPlayerId) =>
+            current != null && snapshot != null && !string.IsNullOrEmpty(partyId) &&
+            current.Id == partyId && snapshot.Id == partyId &&
+            snapshot.Version >= Math.Max(current.Version, requiredVersion) &&
+            !string.IsNullOrEmpty(localPlayerId) && snapshot.Players != null &&
+            snapshot.Players.Exists(p => p != null && p.Id == localPlayerId);
+
+        private static void PublishParty(ISessionContext ctx, Lobby lobby) {
+            ctx.SetUgsPartyLobby(lobby);
+            ctx.SetIsPartyLeader(IsLocalPlayerLobbyHost(lobby));
+            ctx.NotifyPartyStateChanged();
+        }
+
+        private async UniTask RefreshPartyAsync(ISessionContext ctx, IMatchSnapshotActions actions,
+            PartySubscription party, string source) {
+            if(!IsCurrentParty(ctx, party) || party.Refreshing || party.Events == null) return;
+            party.Refreshing = true;
+            party.NextCheck = Time.unscaledTime + 3f;
+            try {
+                Lobby fresh;
+                try {
+                    fresh = await LobbyService.Instance.GetLobbyAsync(party.Id);
+                } catch(Exception ex) {
+                    if(!IsCurrentParty(ctx, party)) return;
+                    if(ex is LobbyServiceException { Reason: LobbyExceptionReason.RateLimited })
+                        party.NextCheck = Time.unscaledTime + 6f;
+                    if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 5f))
+                        DevLog.LogWarning($"[PartySync] Refresh failed ({source}): {ex.Message}");
+                    return;
+                }
+
+                if(!IsCurrentParty(ctx, party) || !CanAcceptPartyRoster(ctx.UgsPartyLobby, fresh, party.Id,
+                       party.RequiredVersion, AuthenticationService.Instance.PlayerId)) return;
+
+                var before = ctx.UgsPartyLobby;
+                var changed = before.Version != fresh.Version || before.Players?.Count != fresh.Players?.Count;
+                party.RequiredVersion = 0;
+                party.LastVerified = Time.unscaledTime;
+                party.NextCheck = party.LastVerified + (fresh.Players?.Count > 1 ? 6f : 20f);
+                if(changed || party.NeedsInitialSnapshot || source != "poll") {
+                    party.NeedsInitialSnapshot = false;
+                    if(Debug.isDebugBuild)
+                        DevLog.Log($"[PartySync] {source} version={before.Version}->{fresh.Version} members={before.Players?.Count}->{fresh.Players?.Count}");
+                    PublishParty(ctx, fresh);
+                    if(actions != null && IsCurrentParty(ctx, party) && ctx.UgsMatchLobby == null)
+                        await HandlePartyLobbyFollowStateAsync(ctx, actions, "PartyLobby/" + source);
+                }
+            } finally {
+                party.Refreshing = false;
+            }
+        }
+
         private bool _isSubscribingMatchLobbyEvents;
-        private bool _isResubscribingPartyLobbyEvents;
         private bool _isResubscribingMatchLobbyEvents;
         private bool _isRetryingPartyLobbyEventsSubscription;
         private bool _isRetryingMatchLobbyEventsSubscription;
         private int _partyLobbyEventsSubscriptionRetryAttempt;
         private int _matchLobbyEventsSubscriptionRetryAttempt;
         private float _nextLobbyEventSubscriptionFailureLogTime;
-        private ILobbyEvents _partyLobbyEvents;
         private ILobbyEvents _matchLobbyEvents;
 
         public async UniTask EnsurePartyLobbySubscriptionAsync(ISessionContext ctx, ILobbyEventActions actions, string context) {
@@ -1084,37 +1303,49 @@ namespace Network.Session {
             }
 
             var targetLobbyId = partyLobby.Id;
-            if(_partyLobbyEvents != null && string.Equals(PartyLobbyEventsLobbyId, targetLobbyId, StringComparison.Ordinal))
+            if(_partySubscription?.Id == targetLobbyId || ctx.IsLeaving || ctx.IsShuttingDown) return;
+
+            // Invalidate the old callbacks synchronously, before awaiting its unsubscribe.
+            var retiring = UnsubscribePartyLobbyAsync(context + "/Replace");
+            var party = new PartySubscription(targetLobbyId);
+            _partySubscription = party;
+            await retiring;
+            if(!IsCurrentParty(ctx, party)) {
+                if(_partySubscription == party) _partySubscription = null;
                 return;
-            if(_isSubscribingPartyLobbyEvents) return;
+            }
 
-            _isSubscribingPartyLobbyEvents = true;
             try {
-                await UnsubscribePartyLobbyAsync(context + "/Replace");
-
                 var snapshotActions = actions as IMatchSnapshotActions;
                 var callbacks = new LobbyEventCallbacks();
                 callbacks.LobbyChanged += changes =>
-                    ctx.LaunchSessionTask(HandlePartyLobbyChangedAsync(ctx, snapshotActions, changes), "PartyLobbyEvents/LobbyChanged");
+                    ctx.LaunchSessionTask(HandlePartyLobbyChangedAsync(ctx, snapshotActions, party, changes), "PartyLobbyEvents/LobbyChanged");
                 callbacks.LobbyDeleted += () =>
-                    ctx.LaunchSessionTask(OnPartyLobbyDeletedOrKickedAsync(ctx, "LobbyDeleted"), "PartyLobbyEvents/LobbyDeleted");
+                    ctx.LaunchSessionTask(OnPartyLobbyDeletedOrKickedAsync(ctx, party, "LobbyDeleted"), "PartyLobbyEvents/LobbyDeleted");
                 callbacks.KickedFromLobby += () =>
-                    ctx.LaunchSessionTask(OnPartyLobbyDeletedOrKickedAsync(ctx, "KickedFromLobby"), "PartyLobbyEvents/KickedFromLobby");
+                    ctx.LaunchSessionTask(OnPartyLobbyDeletedOrKickedAsync(ctx, party, "KickedFromLobby"), "PartyLobbyEvents/KickedFromLobby");
                 callbacks.LobbyEventConnectionStateChanged += state =>
-                    ctx.LaunchSessionTask(OnPartyLobbyConnectionStateChangedAsync(ctx, state), "PartyLobbyEvents/ConnectionStateChanged");
+                    ctx.LaunchSessionTask(OnPartyLobbyConnectionStateChangedAsync(ctx, snapshotActions, party, state), "PartyLobbyEvents/ConnectionStateChanged");
 
-                _partyLobbyEvents = await LobbyService.Instance.SubscribeToLobbyEventsAsync(targetLobbyId, callbacks);
-                PartyLobbyEventsLobbyId = targetLobbyId;
+                var subscription = await LobbyService.Instance.SubscribeToLobbyEventsAsync(targetLobbyId, callbacks);
+                if(!IsCurrentParty(ctx, party)) {
+                    if(_partySubscription == party) _partySubscription = null;
+                    await subscription.UnsubscribeAsync();
+                    return;
+                }
+                party.Events = subscription;
                 _partyLobbyEventsSubscriptionRetryAttempt = 0;
-                if(snapshotActions != null)
-                    await HandlePartyLobbyFollowStateAsync(ctx, snapshotActions, context + "/Initial");
             } catch(Exception ex) {
+                if(!IsCurrentParty(ctx, party)) return;
+                _partySubscription = null;
                 if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 10f))
                     DevLog.LogWarning($"[SessionManager] Failed to subscribe to party lobby events ({context}): {ex.Message}");
                 SchedulePartyLobbyRetry(ctx, actions, context);
-            } finally {
-                _isSubscribingPartyLobbyEvents = false;
+                return;
             }
+
+            // JoinLobbyByCodeAsync returns the roster from before the subscription was live.
+            await RefreshPartyAsync(ctx, actions as IMatchSnapshotActions, party, "subscribed");
         }
 
         private async UniTask EnsureMatchLobbySubscriptionAsync(ISessionContext ctx, ILobbyEventActions actions, string context) {
@@ -1131,20 +1362,27 @@ namespace Network.Session {
 
             _isSubscribingMatchLobbyEvents = true;
             try {
-                await UnsubscribeMatchLobbyAsync(actions, context + "/Replace");
-
+                await UnsubscribeMatchLobbyAsync(actions, context + "/Replace", targetLobbyId);
+                if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.UgsMatchLobby?.Id != targetLobbyId) return;
+                var generation = _matchGeneration;
                 var snapshotActions = actions as IMatchSnapshotActions;
                 var callbacks = new LobbyEventCallbacks();
                 callbacks.LobbyChanged += changes =>
-                    ctx.LaunchSessionTask(HandleMatchLobbyChangedAsync(ctx, snapshotActions, actions, changes), "MatchLobbyEvents/LobbyChanged");
+                    ctx.LaunchSessionTask(HandleMatchLobbyChangedAsync(ctx, snapshotActions, actions, changes, targetLobbyId, generation), "MatchLobbyEvents/LobbyChanged");
                 callbacks.LobbyDeleted += () =>
-                    ctx.LaunchSessionTask(HandleMatchLobbyDeletedOrKickedAsync(ctx, snapshotActions, actions, "LobbyDeleted"), "MatchLobbyEvents/LobbyDeleted");
+                    ctx.LaunchSessionTask(HandleMatchLobbyDeletedOrKickedAsync(ctx, snapshotActions, actions, targetLobbyId, generation, "LobbyDeleted"), "MatchLobbyEvents/LobbyDeleted");
                 callbacks.KickedFromLobby += () =>
-                    ctx.LaunchSessionTask(HandleMatchLobbyDeletedOrKickedAsync(ctx, snapshotActions, actions, "KickedFromLobby"), "MatchLobbyEvents/KickedFromLobby");
+                    ctx.LaunchSessionTask(HandleMatchLobbyDeletedOrKickedAsync(ctx, snapshotActions, actions, targetLobbyId, generation, "KickedFromLobby"), "MatchLobbyEvents/KickedFromLobby");
                 callbacks.LobbyEventConnectionStateChanged += state =>
-                    ctx.LaunchSessionTask(OnMatchLobbyConnectionStateChangedAsync(ctx, state), "MatchLobbyEvents/ConnectionStateChanged");
+                    ctx.LaunchSessionTask(OnMatchLobbyConnectionStateChangedAsync(ctx, state, targetLobbyId, generation), "MatchLobbyEvents/ConnectionStateChanged");
 
-                _matchLobbyEvents = await LobbyService.Instance.SubscribeToLobbyEventsAsync(targetLobbyId, callbacks);
+                var subscription = await LobbyService.Instance.SubscribeToLobbyEventsAsync(targetLobbyId, callbacks);
+                if(generation != _matchGeneration || ctx.UgsMatchLobby?.Id != targetLobbyId ||
+                   ctx.IsLeaving || ctx.IsShuttingDown) {
+                    await subscription.UnsubscribeAsync();
+                    return;
+                }
+                _matchLobbyEvents = subscription;
                 MatchLobbyEventsLobbyId = targetLobbyId;
                 _matchLobbyEventsSubscriptionRetryAttempt = 0;
 
@@ -1160,12 +1398,8 @@ namespace Network.Session {
         }
 
         public async UniTask UnsubscribePartyLobbyAsync(string context) {
-            var eventsHandle = _partyLobbyEvents;
-
-            _partyLobbyEvents = null;
-            PartyLobbyEventsLobbyId = null;
-            _isResubscribingPartyLobbyEvents = false;
-
+            var eventsHandle = _partySubscription?.Events;
+            _partySubscription = null;
             if(eventsHandle == null) return;
 
             try {
@@ -1176,8 +1410,15 @@ namespace Network.Session {
             }
         }
 
-        public async UniTask UnsubscribeMatchLobbyAsync(ILobbyEventActions actions, string context) {
-            actions.CompletePlayersReadyWaiter(false);
+        public async UniTask UnsubscribeMatchLobbyAsync(ILobbyEventActions actions, string context, string replacementId = null) {
+            _matchGeneration++;
+            _refreshInFlight = null;
+            _nextSnapshotCheck = 0f;
+            if(replacementId == null || replacementId != _recoverLobbyId) {
+                _recoverLobbyId = null;
+                _recoverThroughVersion = 0;
+            }
+            if(replacementId == null || replacementId != _playersReadyLobbyId) actions.CompletePlayersReadyWaiter(false);
 
             var eventsHandle = _matchLobbyEvents;
 
@@ -1192,18 +1433,6 @@ namespace Network.Session {
             } catch(Exception ex) {
                 if(Debug.isDebugBuild && ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 10f))
                     DevLog.LogWarning($"[SessionManager] Failed to unsubscribe from match lobby events ({context}): {ex.Message}");
-            }
-        }
-
-        private async UniTask ResubscribePartyLobbyEventsAsync(ISessionContext ctx, string context) {
-            if(_isResubscribingPartyLobbyEvents || _partyLobbyEvents == null || ctx.UgsPartyLobby == null) return;
-            if(!string.Equals(PartyLobbyEventsLobbyId, ctx.UgsPartyLobby.Id, StringComparison.Ordinal)) return;
-
-            _isResubscribingPartyLobbyEvents = true;
-            try {
-                await ResubscribeLobbyEventsCoreAsync(ctx, _partyLobbyEvents, context, PartyLobbyEventsLobbyId, "party");
-            } finally {
-                _isResubscribingPartyLobbyEvents = false;
             }
         }
 
@@ -1253,7 +1482,7 @@ namespace Network.Session {
             try {
                 while(!ctx.IsLeaving && !ctx.IsShuttingDown) {
                     if(ctx.UgsPartyLobby == null || string.IsNullOrEmpty(ctx.UgsPartyLobby.Id)) return;
-                    if(_partyLobbyEvents != null && string.Equals(PartyLobbyEventsLobbyId, ctx.UgsPartyLobby.Id, StringComparison.Ordinal)) {
+                    if(_partySubscription?.Events != null && _partySubscription.Id == ctx.UgsPartyLobby.Id) {
                         _partyLobbyEventsSubscriptionRetryAttempt = 0;
                         return;
                     }
@@ -1304,36 +1533,44 @@ namespace Network.Session {
         }
 
         /// <summary>Expose for handler logging.</summary>
-        private string PartyLobbyEventsLobbyId { get; set; }
 
         private string MatchLobbyEventsLobbyId { get; set; }
 
         private float NextLobbyEventConnectionLogTime { get; set; }
 
         /// <summary>Handles party lobby changed event (apply changes, notify, follow state).</summary>
-        private async UniTask HandlePartyLobbyChangedAsync(ISessionContext ctx, IMatchSnapshotActions snapshotActions, ILobbyChanges changes) {
+        private async UniTask HandlePartyLobbyChangedAsync(ISessionContext ctx, IMatchSnapshotActions actions,
+            PartySubscription party, ILobbyChanges changes) {
             await UniTask.SwitchToMainThread();
-            if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.UgsPartyLobby == null || changes == null) return;
-            if(!string.IsNullOrEmpty(PartyLobbyEventsLobbyId) &&
-               !string.Equals(PartyLobbyEventsLobbyId, ctx.UgsPartyLobby.Id, StringComparison.Ordinal))
-                return;
+            if(!IsCurrentParty(ctx, party) || changes == null || changes.LobbyDeleted) return;
+            var current = ctx.UgsPartyLobby;
+            var version = changes.Version.Value;
+            if(version <= current.Version) return;
+            Lobby next = null;
             try {
-                changes.ApplyToLobby(ctx.UgsPartyLobby);
+                next = ApplyContiguousChange(current, version, changes.ApplyToLobby);
             } catch(Exception ex) {
-                if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 10f))
-                    DevLog.LogWarning($"[SessionManager] Failed applying party lobby changes: {ex.Message}");
+                if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 5f))
+                    DevLog.LogWarning($"[PartySync] Failed to apply version {version}: {ex.Message}");
+            }
+            if(next == null) {
+                party.RequiredVersion = Math.Max(party.RequiredVersion, version);
+                if(!party.Refreshing && (party.RequiredVersion > 0 || Time.unscaledTime - party.LastVerified >= 2f))
+                    await RefreshPartyAsync(ctx, actions, party, "event gap");
+                else party.NextCheck = Math.Min(party.NextCheck, Time.unscaledTime + 2f);
                 return;
             }
-            ctx.NotifyPartyStateChanged();
-            if(snapshotActions != null)
-                await HandlePartyLobbyFollowStateAsync(ctx, snapshotActions, "PartyLobbyEvents/LobbyChanged");
+            if(next.Version < party.RequiredVersion) return;
+            party.RequiredVersion = 0;
+            PublishParty(ctx, next);
+            if(actions != null && IsCurrentParty(ctx, party) && ctx.UgsMatchLobby == null)
+                await HandlePartyLobbyFollowStateAsync(ctx, actions, "PartyLobbyEvents/LobbyChanged");
         }
 
-        /// <summary>Handles party lobby deleted or kicked (clear cache, unsubscribe, notify).</summary>
-        private async UniTask OnPartyLobbyDeletedOrKickedAsync(ISessionContext ctx, string reason) {
+        private async UniTask OnPartyLobbyDeletedOrKickedAsync(ISessionContext ctx, PartySubscription party, string reason) {
             await UniTask.SwitchToMainThread();
-            if(Debug.isDebugBuild)
-                DevLog.LogWarning($"[SessionManager] Party lobby event: {reason}. Clearing local party lobby cache.");
+            if(!IsCurrentParty(ctx, party)) return;
+            if(Debug.isDebugBuild) DevLog.LogWarning($"[SessionManager] Party lobby event: {reason}. Clearing local party lobby cache.");
             ctx.SetUgsPartyLobby(null);
             ctx.SetIsPartyLeader(false);
             ResetFollowState();
@@ -1341,40 +1578,57 @@ namespace Network.Session {
             ctx.NotifyPartyStateChanged();
         }
 
-        /// <summary>Handles party lobby connection state (log, resubscribe on error/unsynced).</summary>
-        private async UniTask OnPartyLobbyConnectionStateChangedAsync(ISessionContext ctx, LobbyEventConnectionState state) {
+        private async UniTask OnPartyLobbyConnectionStateChangedAsync(ISessionContext ctx, IMatchSnapshotActions actions,
+            PartySubscription party, LobbyEventConnectionState state) {
             await UniTask.SwitchToMainThread();
-            if(Debug.isDebugBuild && ShouldEmitThrottledLogForConnectionState()) {
-                DevLog.Log(
-                    $"[SessionManager] Party lobby events connection state: {state} (lobbyId='{PartyLobbyEventsLobbyId}').");
+            if(!IsCurrentParty(ctx, party)) return;
+            if(Debug.isDebugBuild && ShouldEmitThrottledLogForConnectionState())
+                DevLog.Log($"[SessionManager] Party lobby events connection state: {state} (lobbyId='{party.Id}').");
+            if(state is not (LobbyEventConnectionState.Error or LobbyEventConnectionState.Unsynced) ||
+               party.Reconnecting || party.Events == null) return;
+            party.Reconnecting = true;
+            try {
+                await ResubscribeLobbyEventsCoreAsync(ctx, party.Events, $"ConnectionState/{state}", party.Id, "party");
+                await RefreshPartyAsync(ctx, actions, party, "reconnected");
+            } finally {
+                party.Reconnecting = false;
             }
-            if(state is LobbyEventConnectionState.Error or LobbyEventConnectionState.Unsynced)
-                await ResubscribePartyLobbyEventsAsync(ctx, $"ConnectionState/{state}");
         }
 
         /// <summary>Handles match lobby changed event (apply changes, complete waiter, snapshot).</summary>
         private async UniTask HandleMatchLobbyChangedAsync(ISessionContext ctx, IMatchSnapshotActions snapshotActions,
-            ILobbyEventActions lobbyActions, ILobbyChanges changes) {
+            ILobbyEventActions lobbyActions, ILobbyChanges changes, string id, int generation) {
             await UniTask.SwitchToMainThread();
-            if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.UgsMatchLobby == null || changes == null) return;
-            if(!string.IsNullOrEmpty(MatchLobbyEventsLobbyId) &&
-               !string.Equals(MatchLobbyEventsLobbyId, ctx.UgsMatchLobby.Id, StringComparison.Ordinal))
-                return;
+            if(generation != _matchGeneration || ctx.IsLeaving || ctx.IsShuttingDown ||
+               ctx.UgsMatchLobby?.Id != id || changes == null || changes.LobbyDeleted) return;
+
+            var current = ctx.UgsMatchLobby;
+            var version = changes.Version.Value;
+            if(version <= current.Version) return;
+            Lobby next = null;
+            var reason = "version gap";
             try {
-                changes.ApplyToLobby(ctx.UgsMatchLobby);
+                next = ApplyContiguousChange(current, version, changes.ApplyToLobby);
             } catch(Exception ex) {
-                if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 10f))
-                    DevLog.LogWarning($"[SessionManager] Failed applying match lobby changes: {ex.Message}");
+                reason = ex.Message;
+            }
+            if(next == null) {
+                _recoverLobbyId = id;
+                _recoverThroughVersion = Math.Max(_recoverThroughVersion, version);
+                if(ShouldEmitThrottledLog(ref _nextLobbyEventSubscriptionFailureLogTime, 5f))
+                    DevLog.LogWarning($"[MatchSync] Refresh required lobby={id} local={current.Version} event={version}: {reason}");
+                CheckMatchSnapshot(ctx, snapshotActions, lobbyActions);
                 return;
             }
-            TryCompletePlayersReadyWaiterFromLobby(ctx.UgsMatchLobby);
-            HandleMatchLobbySnapshot(ctx, snapshotActions, lobbyActions, "MatchLobbyEvents/LobbyChanged");
+            ctx.SetUgsMatchLobby(next);
+            ProcessMatchSnapshot(ctx, snapshotActions, lobbyActions, "MatchLobbyEvents/LobbyChanged");
         }
 
         /// <summary>Handles match lobby deleted or kicked (clear state, unsubscribe, rich presence).</summary>
         private async UniTask HandleMatchLobbyDeletedOrKickedAsync(ISessionContext ctx, IMatchSnapshotActions snapshotActions,
-            ILobbyEventActions lobbyActions, string reason) {
+            ILobbyEventActions lobbyActions, string id, int generation, string reason) {
             await UniTask.SwitchToMainThread();
+            if(generation != _matchGeneration || ctx.UgsMatchLobby?.Id != id || ctx.IsLeaving || ctx.IsShuttingDown) return;
             if(Debug.isDebugBuild)
                 DevLog.LogWarning($"[SessionManager] Match lobby event: {reason}. Clearing local match lobby cache.");
             lobbyActions.CompletePlayersReadyWaiter(false);
@@ -1390,8 +1644,10 @@ namespace Network.Session {
         }
 
         /// <summary>Handles match lobby connection state (log, resubscribe on error/unsynced).</summary>
-        private async UniTask OnMatchLobbyConnectionStateChangedAsync(ISessionContext ctx, LobbyEventConnectionState state) {
+        private async UniTask OnMatchLobbyConnectionStateChangedAsync(ISessionContext ctx, LobbyEventConnectionState state,
+            string id, int generation) {
             await UniTask.SwitchToMainThread();
+            if(generation != _matchGeneration || ctx.UgsMatchLobby?.Id != id || ctx.IsLeaving || ctx.IsShuttingDown) return;
             if(Debug.isDebugBuild && ShouldEmitThrottledLogForConnectionState()) {
                 DevLog.Log(
                     $"[SessionManager] Match lobby events connection state: {state} (lobbyId='{MatchLobbyEventsLobbyId}').");

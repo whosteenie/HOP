@@ -13,6 +13,8 @@ namespace Game.Weapon.Manager {
         #region Fields
 
         private readonly WeaponManager _root;
+        private const float SwitchConfirmationTimeout = 3f;
+        private float _switchRequestedAt;
 
         #endregion
 
@@ -51,8 +53,16 @@ namespace Game.Weapon.Manager {
         public void SwitchWeapon(int newIndex) {
             if(newIndex < 0 || newIndex >= _root.WeaponDataListRef.Count) return;
 
-            if(_root.IsOwner && _root.PendingPredictedWeaponIndex >= 0 && _root.PendingPredictedWeaponIndex != newIndex) {
-                return;
+            if(_root.IsOwner && _root.PendingPredictedWeaponIndex >= 0) {
+                // A request sent to a departing session owner may never get a reply.
+                // Reconcile with the last authoritative slot before accepting a retry.
+                if(Time.unscaledTime - _switchRequestedAt >= SwitchConfirmationTimeout) {
+                    var state = _root.ResolvePlayerState();
+                    if(state == null) return;
+                    RejectPredictedWeaponSwitchOwner(state.equippedWeaponIndex.Value);
+                } else if(_root.PendingPredictedWeaponIndex != newIndex) {
+                    return;
+                }
             }
 
             var isHoldingHopball = false;
@@ -94,6 +104,7 @@ namespace Game.Weapon.Manager {
 
             if(WeaponCombatAuthority.Instance != null && _root.NetworkObject != null && _root.NetworkObject.IsSpawned) {
                 ApplyApprovedLocalWeaponSwitch(newIndex);
+                _switchRequestedAt = Time.unscaledTime;
                 _root.PendingPredictedWeaponIndex = newIndex;
                 WeaponCombatAuthority.Instance.RequestWeaponSwitchServerRpc(
                     new NetworkObjectReference(_root.NetworkObject), newIndex);
@@ -116,12 +127,13 @@ namespace Game.Weapon.Manager {
                 return;
             }
 
-            _root.ApplyServerWeaponSwitch(newIndex);
-            if(_root.ResolvePlayerState() == null) {
+            var state = _root.ResolvePlayerState();
+            if(state == null || !state.equippedWeaponIndex.CanClientWrite(_root.NetworkManager.LocalClientId)) {
                 _root.RejectPredictedSwitchOwnerRpc(approvedWeaponIndex);
                 return;
             }
 
+            _root.ApplyServerWeaponSwitch(newIndex);
             if(_root.ReplicatedEquippedWeaponIndex.Value != newIndex) {
                 _root.ReplicatedEquippedWeaponIndex.Value = newIndex;
             } else {
@@ -606,7 +618,7 @@ namespace Game.Weapon.Manager {
         }
 
         private int GetAuthoritativeWeaponIndex() {
-            return _root.ServerAuthoritativeWeaponIndex >= 0 ? _root.ServerAuthoritativeWeaponIndex : _root.CurrentWeaponIndexInternal;
+            return _root.AuthoritativeWeaponIndex;
         }
 
         #endregion

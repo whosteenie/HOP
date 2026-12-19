@@ -53,7 +53,9 @@ namespace Game.Hopball {
         private HopballSpawnPoint _mostRecentSpawnPoint; // The most recent spawn point (for OOB respawn)
         private bool _isSpawning;
         private bool _hasSpawnedInitial;
-        private ulong _currentHolderId; // Track who is currently holding the ball
+        private readonly HopballPossession _possession = new();
+        private PlayerHopballController _localPickup;
+        private uint _localPickupId;
         private Coroutine _respawnCoroutine;
         private SceneHandle _cachedOobSceneHandle = SceneHandle.None;
         private float _cachedOutOfBoundsY;
@@ -62,6 +64,10 @@ namespace Game.Hopball {
         private readonly Dictionary<ulong, Collider> _registeredPlayerColliders = new();
 
         public HopballController CurrentHopballController { get; private set; }
+
+        internal void RegisterBall(HopballController ball) {
+            CurrentHopballController = ball;
+        }
         private bool HasHopballAuthority => NetworkAuthority.HasGlobalAuthority(this);
 
         private int EffectiveWinScore =>
@@ -80,8 +86,6 @@ namespace Game.Hopball {
             base.OnNetworkSpawn();
             NetworkAuthority.TryConfigureSessionOwnerObject(this);
             RegisterSessionOwnerCallbacks();
-            EventBus.Subscribe<HopballPickedUpEvent>(OnPickedUp);
-            EventBus.Subscribe<HopballDroppedEvent>(OnDropped);
             EventBus.Subscribe<HopballEnergyDepletedEvent>(OnEnergyDepleted);
             EventBus.Subscribe<HopballRespawnRequestedEvent>(OnRespawnRequested);
             EventBus.Subscribe<HopballCollisionIgnoreStateChangedEvent>(OnCollisionIgnoreStateChanged);
@@ -114,8 +118,6 @@ namespace Game.Hopball {
 
         public override void OnNetworkDespawn() {
             base.OnNetworkDespawn();
-            EventBus.Unsubscribe<HopballPickedUpEvent>(OnPickedUp);
-            EventBus.Unsubscribe<HopballDroppedEvent>(OnDropped);
             EventBus.Unsubscribe<HopballEnergyDepletedEvent>(OnEnergyDepleted);
             EventBus.Unsubscribe<HopballRespawnRequestedEvent>(OnRespawnRequested);
             EventBus.Unsubscribe<HopballCollisionIgnoreStateChangedEvent>(OnCollisionIgnoreStateChanged);
@@ -139,6 +141,8 @@ namespace Game.Hopball {
         }
 
         private void OnSessionOwnerPromoted(ulong _) {
+            _possession.Reset();
+            if(_localPickup != null) _localPickup.RejectPredictedPickup();
             if(!HasHopballAuthority) {
                 if(_respawnCoroutine == null) return;
                 StopCoroutine(_respawnCoroutine);
@@ -156,7 +160,12 @@ namespace Game.Hopball {
                 return;
             }
 
-            if(CurrentHopballController != null || _isSpawning) return;
+            if(CurrentHopballController != null) {
+                _hasSpawnedInitial = true;
+                if(CurrentHopballController.IsAwaitingRespawn) RespawnAtNewLocation();
+                return;
+            }
+            if(_isSpawning) return;
             if(MatchTimerManager.Instance != null &&
                MatchTimerManager.Instance.CurrentState == MatchLifecycleState.Active) {
                 SpawnHopball();
@@ -348,7 +357,6 @@ namespace Game.Hopball {
                 ("spawnPoint", spawnPoint.name),
                 ("reason", "DissolveRespawn"));
 
-            _currentHolderId = 0;
 
             PrewarmVisualPoolsClientRpc();
 
@@ -386,7 +394,15 @@ namespace Game.Hopball {
                 return;
             }
 
-            if(CurrentHopballController == null || !CurrentHopballController.IsSpawned || _mostRecentSpawnPoint == null) return;
+            if(CurrentHopballController == null || !CurrentHopballController.IsSpawned) return;
+            // Covers ordinary disconnects and the outgoing session owner. A temporarily
+            // unresolved player object alone is not evidence that the carrier left.
+            if(CurrentHopballController.HolderId is ulong holder &&
+               !NetworkManager.ConnectedClients.ContainsKey(holder)) {
+                _possession.Reset();
+                RespawnAtNewLocation();
+                return;
+            }
             if(!IsOobKillEnabled()) return;
             var outOfBoundsY = GetOobKillY();
             // Check if hopball is dropped (not equipped) and OOB
@@ -394,6 +410,8 @@ namespace Game.Hopball {
                !CurrentHopballController.IsDissolving && 
                !CurrentHopballController.IsAwaitingRespawn && 
                CurrentHopballController.transform.position.y <= outOfBoundsY) {
+                // The previous owner may have chosen the last spawn locally.
+                if(_mostRecentSpawnPoint == null && !TryGetRandomValidSpawnPoint(out _mostRecentSpawnPoint)) return;
                 TeleportToMostRecentSpawn();
             }
         }
@@ -470,27 +488,12 @@ namespace Game.Hopball {
             PlaySpawnSoundClientRpc(_mostRecentSpawnPoint.transform.position);
         }
 
-        /// <summary>Tracks the active holder for scoring when the hopball is picked up.</summary>
-        private void OnPlayerPickedUp(ulong playerId) {
-            if(!HasHopballAuthority || CurrentHopballController == null) return;
-
-            // Track who picked it up and at what energy
-            _currentHolderId = playerId;
-        }
-
-        /// <summary>Clears active holder tracking when the hopball is dropped.</summary>
-        private void OnHopballDropped() {
-            if(!HasHopballAuthority) return;
-
-            _currentHolderId = 0;
-        }
-
         /// <summary>Awards score for active holder energy drain notifications.</summary>
         private void OnEnergyDepleted(ulong playerId, float energyDepleted) {
             if(!HasHopballAuthority) return;
 
             // Only award points if this player is still holding the ball
-            if(_currentHolderId != playerId || CurrentHopballController == null || !CurrentHopballController.IsEquipped) {
+            if(CurrentHopballController == null || CurrentHopballController.HolderId != playerId) {
                 return;
             }
 
@@ -508,16 +511,6 @@ namespace Game.Hopball {
             for(var i = 0; i < pointsToAward; i++) {
                 AwardPointToTeam(team);
             }
-        }
-
-        private void OnPickedUp(HopballPickedUpEvent evt) {
-            if(evt == null) return;
-            OnPlayerPickedUp(evt.PlayerId);
-        }
-
-        private void OnDropped(HopballDroppedEvent evt) {
-            if(evt == null) return;
-            OnHopballDropped();
         }
 
         private void OnEnergyDepleted(HopballEnergyDepletedEvent evt) {
@@ -546,7 +539,8 @@ namespace Game.Hopball {
         /// Awards a point to the specified team and checks for win condition.
         /// </summary>
         private void AwardPointToTeam(SpawnPoint.Team team) {
-            if(!HasHopballAuthority) return;
+            var timer = MatchTimerManager.Instance;
+            if(!HasHopballAuthority || timer == null || timer.CurrentState != MatchLifecycleState.Active) return;
 
             // Award point to team
             if(team == SpawnPoint.Team.TeamA) {
@@ -555,24 +549,9 @@ namespace Game.Hopball {
                 _teamBScore.Value++;
             }
 
-            // Check win condition (0 means infinite score limit).
-            if(EffectiveWinScore <= 0) return;
-            if(_teamAScore.Value >= EffectiveWinScore) {
-                TriggerWinCondition(SpawnPoint.Team.TeamA);
-            } else if(_teamBScore.Value >= EffectiveWinScore) {
-                TriggerWinCondition(SpawnPoint.Team.TeamB);
-            }
-        }
-
-        /// <summary>
-        /// Triggers the win condition and ends the match.
-        /// </summary>
-        private void TriggerWinCondition(SpawnPoint.Team winningTeam) {
-            if(!HasHopballAuthority) return;
-
-            // Trigger post-match flow
-            if(PostMatchManager.Instance != null) {
-                PostMatchManager.Instance.BeginPostMatchFromScore(winningTeam);
+            var limit = EffectiveWinScore;
+            if(limit > 0 && (_teamAScore.Value >= limit || _teamBScore.Value >= limit)) {
+                timer.EnterPostMatch("HopballScoreLimit");
             }
         }
 
@@ -616,18 +595,26 @@ namespace Game.Hopball {
             }
 
             CurrentHopballController = null;
-            _currentHolderId = 0;
             _hasSpawnedInitial = false;
         }
 
         /// <summary>Requests server to grant equip for the given hopball to the local client.</summary>
-        public void RequestEquipAuthority(NetworkObjectReference hopballRef) {
+        public void RequestEquipAuthority(NetworkObjectReference hopballRef, PlayerHopballController requester) {
+            _localPickup = requester;
+            _localPickupId++;
             if(HasHopballAuthority) {
-                ProcessEquipRequest(hopballRef, NetworkManager != null ? NetworkManager.LocalClientId : OwnerClientId);
+                ProcessEquipRequest(hopballRef, _localPickupId, NetworkManager != null ? NetworkManager.LocalClientId : OwnerClientId);
                 return;
             }
 
-            RequestEquipAuthorityServerRpc(hopballRef);
+            RequestEquipAuthorityServerRpc(hopballRef, _localPickupId);
+        }
+
+        // A death originates on the authority, which may not own the player who died.
+        internal void DropOnDeath(in HopballDropRequest request, ulong victimId) {
+            if(!HasHopballAuthority) return;
+            ProcessDropRequest(request.HopballRef, request.DropPosition, request.DropRotation,
+                request.PlayerVelocity, request.DropReason, victimId);
         }
 
         /// <summary>Requests server to drop the hopball at the given position/rotation.</summary>
@@ -655,9 +642,9 @@ namespace Game.Hopball {
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestEquipAuthorityServerRpc(NetworkObjectReference hopballRef,
+        private void RequestEquipAuthorityServerRpc(NetworkObjectReference hopballRef, uint pickupId,
             RpcParams rpcParams = default) {
-            ProcessEquipRequest(hopballRef, rpcParams.Receive.SenderClientId);
+            ProcessEquipRequest(hopballRef, pickupId, rpcParams.Receive.SenderClientId);
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -668,38 +655,33 @@ namespace Game.Hopball {
         }
 
         /// <summary>Handles an equip request (resolve ref, validate, assign holder).</summary>
-        private void ProcessEquipRequest(NetworkObjectReference hopballRef, ulong requestingClientId) {
+        private void ProcessEquipRequest(NetworkObjectReference hopballRef, uint pickupId, ulong requestingClientId) {
             if(!HasHopballAuthority) return;
-            if(!hopballRef.TryGet(out var networkObject) || networkObject == null) return;
-
-            var hopball = networkObject.GetComponent<HopballController>();
-            if(hopball == null) return;
-            if(hopball.IsEquipped) {
-                FlowLog.Emit(FlowEventIds.AnomalyHopballMismatch,
-                    ("serverHolder", hopball.HolderController != null ? hopball.HolderController.OwnerClientId.ToString() : "None"),
-                    ("localHolder", requestingClientId),
-                    ("osiHolder", "Unknown"),
-                    ("reason", "PickupRejectedAlreadyEquipped"));
+            if(!hopballRef.TryGet(out var networkObject) || networkObject == null ||
+               !networkObject.TryGetComponent<HopballController>(out var hopball) ||
+               hopball != CurrentHopballController || hopball.IsEquipped || hopball.IsDissolving ||
+               hopball.IsAwaitingRespawn || NetworkManager == null ||
+               !NetworkManager.ConnectedClients.TryGetValue(requestingClientId, out var client) ||
+               client.PlayerObject == null ||
+               !client.PlayerObject.TryGetComponent<PlayerController>(out var requestingController) ||
+               requestingController.IsDead) {
+                RejectPickupClientRpc(requestingClientId, pickupId);
                 return;
             }
 
-            if(NetworkManager == null || !NetworkManager.ConnectedClients.TryGetValue(requestingClientId, out var client)) {
-                return;
-            }
-
-            var requestingPlayer = client.PlayerObject;
-            if(requestingPlayer == null) return;
-
-            var requestingController = requestingPlayer.GetComponent<PlayerController>();
-            if(requestingController == null) return;
+            _possession.Reset();
             FlowLog.Emit(FlowEventIds.HopballPickupCommitted,
                 ("player", requestingClientId),
                 ("hopballNetId", networkObject.NetworkObjectId),
                 ("serverHolder", requestingClientId));
 
-            hopball.SetEquipped(true, requestingController);
+            hopball.Equip(requestingController);
+        }
 
-            PublishHopballEquippedPresentationClientRpc(hopballRef, requestingClientId);
+        [Rpc(SendTo.Everyone)]
+        private void RejectPickupClientRpc(ulong requester, uint pickupId) {
+            if(NetworkManager.LocalClientId != requester || pickupId != _localPickupId) return;
+            if(_localPickup != null) _localPickup.RejectPredictedPickup();
         }
 
         /// <summary>Handles a drop request (position, rotation, velocity, reason).</summary>
@@ -709,62 +691,27 @@ namespace Game.Hopball {
             if(!hopballRef.TryGet(out var networkObject) || networkObject == null) return;
 
             var hopball = networkObject.GetComponent<HopballController>();
-            ExecuteDropAuthorityAsync(hopball, dropPosition, dropRotation, requestingClientId, playerVelocity, dropReason)
+            if(!_possession.TryStartDrop(requestingClientId, ResolveHolder(hopball), out var generation)) return;
+            ExecuteDropAuthorityAsync(hopball, dropPosition, dropRotation, requestingClientId, playerVelocity, dropReason, generation)
                 .Forget();
         }
 
-        [Rpc(SendTo.Everyone)]
-        // ReSharper disable once MemberCanBeMadeStatic.Local
-        private void PublishHopballEquippedPresentationClientRpc(NetworkObjectReference hopballRef, ulong holderClientId) {
-            EventBus.Publish(new HopballEquippedPresentationEvent(hopballRef, holderClientId));
-        }
-
-        [Rpc(SendTo.Everyone)]
-        // ReSharper disable once MemberCanBeMadeStatic.Local
-        private void PublishHopballDropPresentationClientRpc(ulong holderClientId) {
-            EventBus.Publish(new HopballDropPresentationEvent(holderClientId));
+        private ulong? ResolveHolder(HopballController ball) {
+            if(!HasHopballAuthority || ball == null || !ball.IsSpawned || ball != CurrentHopballController ||
+               !ball.IsEquipped || ball.HolderController == null) return null;
+            return ball.HolderController.OwnerClientId;
         }
 
         private async Cysharp.Threading.Tasks.UniTaskVoid ExecuteDropAuthorityAsync(HopballController hopball,
             Vector3 dropPosition, Quaternion dropRotation, ulong requestingClientId, Vector3 playerVelocity,
-            string dropReason) {
-            if(hopball == null) return;
+            string dropReason, uint generation) {
             var dropTimer = Stopwatch.StartNew();
-
-            if(!hopball.IsEquipped) {
-                FlowLog.Emit(FlowEventIds.AnomalyHopballMismatch,
-                    ("serverHolder", hopball.HolderController != null ? hopball.HolderController.OwnerClientId.ToString() : "None"),
-                    ("localHolder", requestingClientId),
-                    ("osiHolder", "Unknown"),
-                    ("reason", "DropRejectedNotEquipped"));
-                return;
-            }
-
-            hopball.PrepareDropClientRpc();
-            LogDropStep("PrepareDropClientRpc");
+            // The replicated held state keeps the ball hidden through teleport.
             await Cysharp.Threading.Tasks.UniTask.WaitForEndOfFrame();
             LogDropStep("WaitForEndOfFrame");
 
-            PlayerController requestingController = null;
-            if(NetworkManager.Singleton != null &&
-               NetworkManager.Singleton.ConnectedClients.TryGetValue(requestingClientId, out var client)) {
-                var requestingPlayer = client.PlayerObject;
-                if(requestingPlayer != null) {
-                    requestingController = requestingPlayer.GetComponent<PlayerController>();
-                }
-            }
-
-            var serverHolderId = hopball.HolderController != null ? hopball.HolderController.OwnerClientId : ulong.MaxValue;
-            if(serverHolderId != requestingClientId) {
-                var serverPos = hopball.transform.position;
-                var deltaFromRequest = Vector3.Distance(serverPos, dropPosition);
-                FlowLog.Emit(FlowEventIds.AnomalyHopballDivergence,
-                    ("serverHolder", serverHolderId == ulong.MaxValue ? "None" : serverHolderId.ToString()),
-                    ("serverPos", serverPos),
-                    ("clientPos", dropPosition),
-                    ("delta", deltaFromRequest));
-            }
-
+            if(!_possession.CanFinishDrop(generation, requestingClientId, ResolveHolder(hopball))) return;
+            var requestingController = hopball.HolderController;
             var hopballCollider = hopball.GetComponent<Collider>();
             var hopballRadius = 0.5f;
             var sphereCollider = hopballCollider as SphereCollider;
@@ -853,6 +800,7 @@ namespace Game.Hopball {
             await Cysharp.Threading.Tasks.UniTask.WaitForFixedUpdate();
             LogDropStep("WaitForFixedUpdate");
 
+            if(!_possession.CanFinishDrop(generation, requestingClientId, ResolveHolder(hopball))) return;
             hopball.SetDropped();
             LogDropStep("SetDropped");
             FlowLog.Emit(FlowEventIds.HopballDropCommitted,
@@ -871,8 +819,6 @@ namespace Game.Hopball {
             hopball.Rigidbody.linearVelocity = ballVelocity;
             LogDropStep("ApplyVelocity");
 
-            PublishHopballDropPresentationClientRpc(requestingClientId);
-            LogDropStep("PublishDropPresentation");
             return;
 
             void LogDropStep(string stepName) {

@@ -14,7 +14,7 @@ namespace Game.Hopball {
 
         private HopballIndicator _currentIndicator;
         private HopballController _currentHopballController;
-        private bool _wasEquipped;
+        private ulong? _lastHolder;
         private bool _wasDropped;
 
         private void Update() {
@@ -38,7 +38,7 @@ namespace Game.Hopball {
             }
 
             var hopball = GetCurrentHopball();
-            if(hopball == null) {
+            if(hopball == null || (!hopball.IsEquipped && !hopball.IsDropped)) {
                 if(_currentIndicator != null) {
                     DestroyIndicator();
                 }
@@ -49,12 +49,12 @@ namespace Game.Hopball {
             _currentHopballController = hopball;
 
             // Check if state changed
-            var isEquipped = hopball.IsEquipped;
+            var holder = hopball.HolderId;
             var isDropped = hopball.IsDropped;
 
-            if(isEquipped != _wasEquipped || isDropped != _wasDropped || _currentIndicator == null) {
+            if(holder != _lastHolder || isDropped != _wasDropped || _currentIndicator == null) {
                 UpdateIndicator();
-                _wasEquipped = isEquipped;
+                _lastHolder = holder;
                 _wasDropped = isDropped;
             }
 
@@ -80,13 +80,6 @@ namespace Game.Hopball {
                 return;
             }
 
-            // Create indicator if it doesn't exist
-            if(_currentIndicator == null) {
-                CreateIndicator();
-            }
-
-            if(_currentIndicator == null) return;
-
             // Determine target transform
             Transform targetTransform = null;
             var isDropped = _currentHopballController.IsDropped;
@@ -102,9 +95,12 @@ namespace Game.Hopball {
                 targetTransform = _currentHopballController.transform;
             }
 
-            if(targetTransform != null) {
-                _currentIndicator.SetTarget(targetTransform, isDropped);
+            if(targetTransform == null) {
+                DestroyIndicator();
+                return;
             }
+            if(_currentIndicator == null) CreateIndicator();
+            if(_currentIndicator != null) _currentIndicator.SetTarget(targetTransform, isDropped);
         }
 
         /// <summary>

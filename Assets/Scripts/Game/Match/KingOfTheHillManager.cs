@@ -365,7 +365,8 @@ namespace Game.Match {
         }
 
         private void Update() {
-            if(!HasKothAuthority || !_isGameActive) return;
+            if(!HasKothAuthority || !_isGameActive ||
+               MatchTimerManager.Instance == null || MatchTimerManager.Instance.CurrentState != MatchLifecycleState.Active) return;
 
             // Scoring Logic
             if(!(Time.time >= _nextScoreTime)) return;
@@ -407,20 +408,11 @@ namespace Game.Match {
         }
 
         private void CheckWinCondition() {
-            if(EffectiveWinScore <= 0) return; // Infinite score limit.
-            if(_teamAScore.Value >= EffectiveWinScore) {
-                EndGame(SpawnPoint.Team.TeamA);
-            } else if(_teamBScore.Value >= EffectiveWinScore) {
-                EndGame(SpawnPoint.Team.TeamB);
-            }
-        }
+            var limit = EffectiveWinScore;
+            if(limit <= 0 || (_teamAScore.Value < limit && _teamBScore.Value < limit)) return;
 
-        private void EndGame(SpawnPoint.Team winningTeam) {
             _isGameActive = false;
-
-            if(PostMatchManager.Instance != null) {
-                PostMatchManager.Instance.BeginPostMatchFromScore(winningTeam);
-            }
+            MatchTimerManager.Instance.EnterPostMatch("KothScoreLimit");
         }
     }
 }

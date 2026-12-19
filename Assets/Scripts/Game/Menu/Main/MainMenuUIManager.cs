@@ -160,7 +160,7 @@ namespace Game.Menu.Main {
         /// Called externally to hide game menu UI when in main menu.
         /// </summary>
         public static void InitializeGameMenuVisibility() {
-            var documents = FindObjectsByType<UIDocument>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var documents = FindObjectsByType<UIDocument>(FindObjectsInactive.Include);
             foreach(var doc in documents) {
                 if(doc == null || !doc.isActiveAndEnabled) continue;
 

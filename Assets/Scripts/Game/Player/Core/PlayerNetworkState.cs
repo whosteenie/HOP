@@ -10,7 +10,9 @@ namespace Game.Player.Core {
         private MatchPlayerStateProxy _cachedPlayerState;
         private MatchPlayerStateProxy _boundPlayerState;
         private Coroutine _identitySyncRoutine;
-        private bool _identitySyncCompleted;
+        private ulong _steamId;
+        private string _ugsId;
+        private string _displayName;
 
         public PlayerNetworkState(PlayerController player) {
             _player = player;
@@ -48,6 +50,9 @@ namespace Game.Player.Core {
             if(playerClientId != _player.OwnerClientId) return;
             _cachedPlayerState = proxy;
             TryBindStateSubscriptions();
+            if(_player.IsOwner && _displayName != null && _identitySyncRoutine == null) {
+                BeginIdentitySync(_steamId, _ugsId, _displayName);
+            }
         }
 
         private void OnPlayerStateUnregistered(ulong playerClientId, MatchPlayerStateProxy proxy) {
@@ -87,10 +92,10 @@ namespace Game.Player.Core {
 
         public void BeginIdentitySync(ulong localSteamId, string ugsPlayerId, string playerDisplayName) {
             CancelPendingIdentitySync();
-            _identitySyncCompleted = false;
-            _identitySyncRoutine = _player.StartCoroutine(SendIdentityWhenAuthorityReady(localSteamId,
-                string.IsNullOrEmpty(ugsPlayerId) ? string.Empty : ugsPlayerId,
-                string.IsNullOrWhiteSpace(playerDisplayName) ? "Player" : playerDisplayName));
+            _steamId = localSteamId;
+            _ugsId = ugsPlayerId ?? string.Empty;
+            _displayName = string.IsNullOrWhiteSpace(playerDisplayName) ? "Player" : playerDisplayName.Trim();
+            _identitySyncRoutine = _player.StartCoroutine(SendIdentityWhenAuthorityReady());
         }
 
         public void CancelPendingIdentitySync() {
@@ -99,25 +104,30 @@ namespace Game.Player.Core {
             _identitySyncRoutine = null;
         }
 
-        private IEnumerator SendIdentityWhenAuthorityReady(ulong localSteamId, string ugsPlayerId, string playerDisplayName) {
-            while(_player != null && _player.IsSpawned && !_identitySyncCompleted) {
-                var authority = MatchPlayerStateAuthority.Instance;
-                if(authority != null &&
-                   authority.NetworkObject != null &&
-                   authority.NetworkObject.IsSpawned &&
-                   _player.NetworkObject != null &&
-                   _player.NetworkObject.IsSpawned) {
-                    authority.RequestIdentitySyncServerRpc(
-                        new NetworkObjectReference(_player.NetworkObject),
-                        localSteamId,
-                        new FixedString128Bytes(ugsPlayerId),
-                        new FixedString64Bytes(playerDisplayName));
-                    _identitySyncCompleted = true;
-                    _identitySyncRoutine = null;
-                    yield break;
-                }
+        private IEnumerator SendIdentityWhenAuthorityReady() {
+            // Allow the spawn snapshot and local player object to finish registering.
+            yield return null;
+            var id = new FixedString128Bytes(_ugsId);
+            var name = new FixedString64Bytes(_displayName);
+            var attempts = 0;
+            var deadline = Time.realtimeSinceStartup + 15f;
+            while(_player != null && _player.IsSpawned && _player.IsOwner &&
+                  _player.NetworkManager != null && !_player.NetworkManager.ShutdownInProgress) {
+                var state = ResolvePlayerState();
+                if(state != null && state.ugsId.Value.Equals(id) && state.playerName.Value.Equals(name) &&
+                   (_steamId == 0 || state.steamId.Value != 0)) break;
 
-                yield return null;
+                if(attempts >= 4 || Time.realtimeSinceStartup >= deadline) {
+                    Diagnostics.DevLog.LogWarning($"[MatchState] identity not confirmed player={_player.OwnerClientId} proxy={state != null}");
+                    break;
+                }
+                var authority = MatchPlayerStateAuthority.Instance;
+                if(authority != null && authority.IsSpawned) {
+                    authority.RequestIdentitySyncServerRpc(new NetworkObjectReference(_player.NetworkObject),
+                        _steamId, id, name);
+                    attempts++;
+                }
+                yield return new WaitForSecondsRealtime(authority == null ? 0.25f : 1f);
             }
 
             _identitySyncRoutine = null;

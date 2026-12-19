@@ -23,6 +23,12 @@ namespace Network.Core {
                    HasGlobalAuthority(behaviour.NetworkManager);
         }
 
+        // DA scene synchronization already sends SpawnWithObservers objects to joiners.
+        // A manual show during that window can deliver a second, earlier spawn snapshot.
+        public static bool NeedsExplicitVisibility(NetworkObject obj, NetworkManager manager) =>
+            manager != null && obj != null && obj.IsSpawned && obj.HasAuthority &&
+            !(manager.DistributedAuthorityMode && obj.SpawnWithObservers);
+
         public static void TryConfigureSessionOwnerObject(NetworkBehaviour behaviour) {
             if(behaviour == null || !behaviour.IsSpawned) {
                 return;

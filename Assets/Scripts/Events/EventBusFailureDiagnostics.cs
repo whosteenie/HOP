@@ -69,14 +69,14 @@ namespace Events {
                 var subscriberDeclaringType = method?.DeclaringType != null ? method.DeclaringType.FullName : "Unknown";
                 var subscriberMethod = method != null ? method.Name : "Unknown";
 
-                var subscriberInstanceId = 0;
+                var subscriberInstanceId = 0L;
                 var subscriberObjectName = string.Empty;
                 var subscriberObjectPath = string.Empty;
                 var subscriberNetworkObjectId = string.Empty;
                 var subscriberOwnerClientId = string.Empty;
 
                 if(target is UnityEngine.Object unityTarget) {
-                    subscriberInstanceId = unityTarget.GetInstanceID();
+                    subscriberInstanceId = unchecked((long)EntityId.ToULong(unityTarget.GetEntityId()));
                     subscriberObjectName = unityTarget.name;
                 }
 
@@ -123,7 +123,7 @@ namespace Events {
                     SubscriberMethod = subscriberMethod,
                     SubscriberDeclaringType = subscriberDeclaringType,
                     SubscriberTargetType = subscriberTargetType,
-                    SubscriberInstanceId = MaybeRedactInt(subscriberInstanceId, settingsSnapshot.RedactIdentifiers),
+                    SubscriberInstanceId = MaybeRedactId(subscriberInstanceId, settingsSnapshot.RedactIdentifiers),
                     SubscriberObjectName = MaybeRedactString(subscriberObjectName, settingsSnapshot.RedactIdentifiers),
                     SubscriberObjectPath = MaybeRedactString(subscriberObjectPath, settingsSnapshot.RedactIdentifiers),
                     SubscriberNetworkObjectId = MaybeRedactString(subscriberNetworkObjectId, settingsSnapshot.RedactIdentifiers),
@@ -455,7 +455,7 @@ namespace Events {
             return string.IsNullOrEmpty(input) ? input : "<redacted>";
         }
 
-        private static int MaybeRedactInt(int input, bool redactIdentifiers) {
+        private static long MaybeRedactId(long input, bool redactIdentifiers) {
             if(redactIdentifiers == false) return input;
             return input == 0 ? 0 : -1;
         }
@@ -511,7 +511,7 @@ namespace Events {
             internal string SubscriberMethod;
             internal string SubscriberDeclaringType;
             internal string SubscriberTargetType;
-            internal int SubscriberInstanceId;
+            internal long SubscriberInstanceId;
             internal string SubscriberObjectName;
             internal string SubscriberObjectPath;
             internal string SubscriberNetworkObjectId;
@@ -550,32 +550,6 @@ namespace Events {
                 ImmediateFlushOnError = true,
                 RedactIdentifiers = false
             };
-        }
-    }
-
-    internal sealed class EventBusFailureDiagnosticsDriver : MonoBehaviour {
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void CreateInstance() {
-            // Avoid creating duplicates if something else already added one.
-            if(FindFirstObjectByType<EventBusFailureDiagnosticsDriver>() != null) return;
-
-            var go = new GameObject("EventBusFailureDiagnosticsDriver") {
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            DontDestroyOnLoad(go);
-            go.AddComponent<EventBusFailureDiagnosticsDriver>();
-        }
-
-        private void Update() {
-            EventBusFailureDiagnostics.Tick();
-        }
-
-        private void OnApplicationQuit() {
-            EventBusFailureDiagnostics.Shutdown();
-        }
-
-        private void OnDestroy() {
-            EventBusFailureDiagnostics.Shutdown();
         }
     }
 }

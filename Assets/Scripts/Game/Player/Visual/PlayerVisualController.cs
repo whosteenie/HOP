@@ -157,15 +157,16 @@ namespace Game.Player.Visual {
         /// </summary>
         public void ApplyPlayerMaterialCustomization(in PlayerMaterialCustomizationRequest request) {
             
-            // Ensure materials array is initialized (preserves outline at index 0)
-            if(_cachedMaterialsArray == null || _cachedMaterialsArray.Length < 2) {
-                _cachedMaterialsArray = _playerMesh.materials;
+            if(_playerMesh == null) ValidateComponents();
+            if(_playerMesh == null) {
+                DevLog.LogWarning($"[PlayerVisualController] Player mesh unavailable for {OwnerClientId}.");
+                return;
             }
 
             // Get packet from manager
             var packetManager = PlayerMaterialPacketManager.Instance;
             if(packetManager == null) {
-                DevLog.LogWarning("[PlayerVisualController] PlayerMaterialPacketManager not found. Falling back to legacy system.");
+                DevLog.LogWarning("[PlayerVisualController] PlayerMaterialPacketManager unavailable during material application.");
                 return;
             }
 
@@ -193,9 +194,16 @@ namespace Game.Player.Visual {
             }
 
             // Only modify material slot 1 (preserve outline at index 0)
+            // Another spawn component can replace the renderer slots after our first pass.
+            // Preserve its current outline and compare against the actual material on the mesh.
+            _cachedMaterialsArray = _playerMesh.sharedMaterials;
+            if(_cachedMaterialsArray.Length < 2) {
+                DevLog.LogWarning($"[PlayerVisualController] Missing body material slot for {OwnerClientId}.");
+                return;
+            }
             if(_cachedMaterialsArray[1] == generatedMaterial) return;
             _cachedMaterialsArray[1] = generatedMaterial;
-            _playerMesh.materials = _cachedMaterialsArray;
+            _playerMesh.sharedMaterials = _cachedMaterialsArray;
 
             if(!IsOwner) return;
             ApplyMaterialToAllFpArms();

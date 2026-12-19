@@ -157,7 +157,7 @@ namespace Game.Menu.Shared {
         }
 
         private static VisualElement ResolveRespawnFadeOverlay() {
-            var documents = FindObjectsByType<UIDocument>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var documents = FindObjectsByType<UIDocument>(FindObjectsInactive.Include);
             foreach(var doc in documents) {
                 if(doc == null || !doc.isActiveAndEnabled) continue;
 

@@ -17,9 +17,17 @@ namespace Game.Match {
             return true;
         }
 
-        private static bool TryGetTeamScores(string gameModeId, out int teamAScore, out int teamBScore) {
+        internal static bool TryGetTeamScores(string gameModeId, out int teamAScore, out int teamBScore) {
             teamAScore = 0;
             teamBScore = 0;
+            if(gameModeId == "Team Deathmatch") {
+                var timer = MatchTimerManager.Instance;
+                if(timer == null || !timer.IsSpawned) return false;
+                var score = timer.TeamKills;
+                teamAScore = score.TeamA;
+                teamBScore = score.TeamB;
+                return true;
+            }
             var request = new ObjectiveTeamScoresRequestedEvent(gameModeId);
             EventBus.Publish(request);
             if(!request.HasScores) return false;

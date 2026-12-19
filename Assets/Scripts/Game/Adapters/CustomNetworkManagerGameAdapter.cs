@@ -252,7 +252,13 @@ namespace Game.Adapters {
                     playerInput.enabled = false;
                 }
 
-                // 5. Spawn as player object
+                // Seed the spawn snapshot before ownership passes to the remote player.
+                if(isTeamBased) {
+                    var teamManager = instance.GetComponent<PlayerController>().TeamManager;
+                    teamManager.netTeam.Reset(assignedTeam);
+                    _pendingTeamAssignments.Remove(clientId);
+                }
+
                 instance.SpawnAsPlayerObject(clientId);
 
                 FlowLog.Emit(FlowEventIds.PlayerSpawned,
@@ -261,21 +267,6 @@ namespace Game.Adapters {
                     ("mode", matchSettings != null ? matchSettings.selectedGameModeId : "Unknown"),
                     ("spawn", spawnPoint.name));
 
-                // 6. TEAM SETUP (only for team modes)
-                if(isTeamBased && NetworkAuthority.HasGlobalAuthority(NetworkManager.Singleton)) {
-                    var controller = instance.GetComponent<PlayerController>();
-                    PlayerTeamManager teamMgr = null;
-                    if(controller != null) {
-                        teamMgr = controller.TeamManager;
-                    }
-
-                    if(teamMgr != null) {
-                        teamMgr.netTeam.Value = assignedTeam;
-                        _pendingTeamAssignments[clientId] = assignedTeam;
-                    }
-                }
-
-                // 7. Re-enable CharacterController next frame
                 StartCoroutine(EnableCcNextFrame(cc));
 
                 var spawnedController = instance.GetComponent<PlayerController>();
@@ -314,7 +305,7 @@ namespace Game.Adapters {
                 else countB++;
             }
 
-            // Also count pending (if we are in a loop but somehow missed one)
+            // Only unspawned members of the batch remain here.
             foreach(var team in _pendingTeamAssignments.Values) {
                 if(team == SpawnPoint.Team.TeamA) countA++;
                 else countB++;

@@ -128,12 +128,19 @@ namespace Network.Session {
 #if UNITY_EDITOR
             if(!Application.isPlaying) return;
 #endif
+            if(Debug.isDebugBuild && NetworkManager.Singleton != null) {
+                var net = NetworkManager.Singleton;
+                DevLog.Log($"[NetworkExit] leaving frame={Time.frameCount} local={net.LocalClientId} listening={net.IsListening} shutdown={net.ShutdownInProgress}");
+            }
             await actions.LeaveActiveSessionAsync("CleanupNetworkAsync");
 
             if(ctx.TryGetNetworkManager("CleanupNetworkAsync", out var networkManager) == false) return;
 
             if(networkManager.IsListening || networkManager.ShutdownInProgress) {
-                networkManager.Shutdown();
+                if(Debug.isDebugBuild) {
+                    DevLog.Log($"[NetworkExit] after leave frame={Time.frameCount} listening={networkManager.IsListening} shutdown={networkManager.ShutdownInProgress}");
+                }
+                if(!networkManager.ShutdownInProgress) networkManager.Shutdown();
 
                 var waited = 0;
                 while(waited < ShutdownMaxWaitFrames &&
@@ -453,7 +460,8 @@ namespace Network.Session {
 
                 try {
                     var refreshedLobby = await LobbyService.Instance.GetLobbyAsync(targetLobbyId);
-                    if(refreshedLobby == null) continue;
+                    if(!SessionMatchLobby.CanAcceptSnapshot(targetLobbyId, ctx.UgsMatchLobby, refreshedLobby,
+                           ctx.IsLeaving, ctx.IsShuttingDown)) continue;
 
                     ctx.SetUgsMatchLobby(refreshedLobby);
 

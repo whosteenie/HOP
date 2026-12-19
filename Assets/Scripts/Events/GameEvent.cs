@@ -128,7 +128,7 @@ namespace Events {
             var baseKey = string.IsNullOrWhiteSpace(prefix) ? "source" : prefix.Trim();
             Add($"{baseKey}.type", source.GetType().Name);
             Add($"{baseKey}.name", source.name);
-            Add($"{baseKey}.instanceId", source.GetInstanceID());
+            Add($"{baseKey}.instanceId", unchecked((long)EntityId.ToULong(source.GetEntityId())));
 
             var component = source as Component;
             if(component != null) {

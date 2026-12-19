@@ -107,19 +107,8 @@ namespace Game.Adapters {
                 return leadingKills / (float)Mathf.Max(1, scoreToWin);
             }
 
-            var teamAKills = 0;
-            var teamBKills = 0;
-            foreach(var player in PlayerController.SpawnedPlayers) {
-                if(player == null || player.NetworkObject == null || !player.NetworkObject.IsSpawned) continue;
-                var teamManager = player.TeamManager;
-                if(teamManager == null) continue;
-                switch(teamManager.netTeam.Value) {
-                    case SpawnPoint.Team.TeamA: teamAKills += player.Kills.Value; break;
-                    case SpawnPoint.Team.TeamB: teamBKills += player.Kills.Value; break;
-                    case SpawnPoint.Team.None: break;
-                    default: throw new ArgumentOutOfRangeException();
-                }
-            }
+            if(!MatchObjectiveScoreResolver.TryGetTeamScores("Team Deathmatch", out var teamAKills, out var teamBKills))
+                return 0f;
             return Mathf.Max(teamAKills, teamBKills) / (float)Mathf.Max(1, scoreToWin);
         }
     }

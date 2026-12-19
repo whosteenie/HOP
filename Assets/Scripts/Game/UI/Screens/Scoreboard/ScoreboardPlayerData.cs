@@ -1,11 +1,10 @@
 using System.Collections.Generic;
-using Game.Match;
 using Game.Player.Combat;
 using Game.Player.Core;
 using UnityEngine;
 
 namespace Game.UI.Screens.Scoreboard {
-    /// <summary>Component cache and score/sort logic for scoreboard players (tag, stats, KDR, team kills).</summary>
+    /// <summary>Component cache and score/sort logic for scoreboard players (tag, stats, KDR).</summary>
     internal sealed class ScoreboardPlayerData {
         private readonly Dictionary<PlayerController, PlayerTagController> _tagControllers = new();
         private readonly Dictionary<PlayerController, PlayerStatsController> _statsControllers = new();
@@ -41,7 +40,7 @@ namespace Game.UI.Screens.Scoreboard {
             if(player == null) return isTagMode ? int.MaxValue : 0;
             if(!isTagMode) return player.Kills.Value;
             var tagCtrl = GetTagController(player);
-            return tagCtrl != null ? tagCtrl.TimeTagged.Value : int.MaxValue;
+            return tagCtrl != null ? tagCtrl.TimeTagged : int.MaxValue;
         }
 
         public string GetAverageVelocityText(PlayerController player) {
@@ -72,25 +71,17 @@ namespace Game.UI.Screens.Scoreboard {
         }
 
         private int ComparePlayers(PlayerController a, PlayerController b, bool isTagMode) {
+            if(isTagMode) {
+                var left = GetTagController(a);
+                var right = GetTagController(b);
+                if(left != null && right != null) {
+                    var order = left.TaggedMilliseconds.CompareTo(right.TaggedMilliseconds);
+                    return order != 0 ? order : right.Tags.Value.CompareTo(left.Tags.Value);
+                }
+            }
             var aScore = GetPlayerScore(a, isTagMode);
             var bScore = GetPlayerScore(b, isTagMode);
             return isTagMode ? aScore.CompareTo(bScore) : bScore.CompareTo(aScore);
-        }
-
-        public static (int yourScore, int enemyScore) CalculateTeamKillScores(
-            IReadOnlyCollection<PlayerController> players, SpawnPoint.Team localTeam) {
-            var yourTeamKills = 0;
-            var enemyTeamKills = 0;
-            foreach(var player in players) {
-                if(player == null || !player.IsSpawned) continue;
-                var teamMgr = player.TeamManager;
-                if(teamMgr == null) continue;
-                if(teamMgr.netTeam.Value == localTeam)
-                    yourTeamKills += player.Kills.Value;
-                else
-                    enemyTeamKills += player.Kills.Value;
-            }
-            return (yourTeamKills, enemyTeamKills);
         }
 
         public static float CalculateKdr(int kills, int deaths, int assists) {

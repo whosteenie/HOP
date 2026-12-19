@@ -122,6 +122,5 @@ namespace Game.Weapon.Contracts {
         IWeaponManagerFacade WeaponManager { get; }
         IWeaponDamageRelay DamageRelay { get; }
         bool ApplyDamageServerAuth(in DamageApplicationRequest request);
-        void ProcessRespawnRequest();
     }
 }

@@ -63,7 +63,7 @@ namespace Game.UI.Screens.Scoreboard {
             if(statLabels == null) return row;
             if(isTagMode) {
                 var tagCtrl = _playerData.GetTagController(player);
-                var timeTaggedVal = tagCtrl != null ? tagCtrl.TimeTagged.Value : 0;
+                var timeTaggedVal = tagCtrl != null ? tagCtrl.TimeTagged : 0;
                 var tagsVal = tagCtrl != null ? tagCtrl.Tags.Value : 0;
                 var taggedVal = tagCtrl != null ? tagCtrl.Tagged.Value : 0;
                 statLabels[0].style.display = statLabels[1].style.display = statLabels[2].style.display =

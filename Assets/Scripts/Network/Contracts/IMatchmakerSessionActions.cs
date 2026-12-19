@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Unity.Services.Lobbies.Models;
 using Unity.Services.Matchmaker.Models;
@@ -9,7 +10,7 @@ namespace Network.Contracts {
     /// Host flow steps are used by SessionMatchmakerService to run StartPublicMatchAsHostAsync.
     /// </summary>
     public interface IMatchmakerSessionActions {
-        UniTask<bool> JoinMatchLobbyByIdAsync(string lobbyId);
+        UniTask<bool> JoinMatchLobbyByIdAsync(string lobbyId, CancellationToken ct);
         /// <summary>Runs the full public match host flow (orchestrated by SessionMatchmakerService).</summary>
         UniTask StartPublicMatchAsHostAsync(string mode, int maxPlayers, string matchId, StoredMatchmakingResults results);
         UniTask JoinPublicMatchByIdAsync(string matchId);

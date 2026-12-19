@@ -347,13 +347,15 @@ namespace Events {
     }
 
     /// <summary>
-    /// Event published when match systems want a specific player designated as initially tagged.
+    /// Assign or release a tag to balance the roster, without crediting a player-to-player transfer.
     /// </summary>
-    public class InitialTagDesignationRequestedEvent : GameEvent {
+    public class TagDesignationRequestedEvent : GameEvent {
         public readonly ulong PlayerClientId;
+        public readonly bool Tagged;
 
-        public InitialTagDesignationRequestedEvent(ulong playerClientId) {
+        public TagDesignationRequestedEvent(ulong playerClientId, bool tagged) {
             PlayerClientId = playerClientId;
+            Tagged = tagged;
         }
     }
 

@@ -110,7 +110,7 @@ namespace Game.Player.Core {
             if(_player == null || _player.IsSpawned == false) return;
 
             var seenHillIds = new HashSet<ulong>();
-            var hills = FindObjectsByType<HillController>(FindObjectsSortMode.None);
+            var hills = FindObjectsByType<HillController>();
             foreach(var hill in hills) {
                 if(hill == null || hill.IsSpawned == false) continue;
 
@@ -231,7 +231,7 @@ namespace Game.Player.Core {
         }
 
         private static HillController FindHillById(ulong hillNetworkObjectId) {
-            var hills = FindObjectsByType<HillController>(FindObjectsSortMode.None);
+            var hills = FindObjectsByType<HillController>();
             foreach(var hill in hills) {
                 if(hill != null && hill.IsSpawned && hill.NetworkObjectId == hillNetworkObjectId) {
                     return hill;

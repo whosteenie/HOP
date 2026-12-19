@@ -41,28 +41,18 @@ namespace Network.Session {
             resetPublicRuntimeMatchSettings = resetPublicRuntimeMatchSettingsHook;
         }
 
-        private string _matchmakerTicketId;
+        private readonly MatchSearch _search = new();
         private string _matchmakerQueueName;
-        private CancellationTokenSource _matchmakerCts;
         private float _nextMatchLobbyQueryFailureLogTime;
         private float _nextMatchmakerPollFailureLogTime;
-        private int _consecutiveMatchmakerPollFailures;
+
+        private void DeleteTicket(string id) {
+            _ctx.LaunchSessionTask(DeleteMatchmakerTicketAsync(id), "CancelMatchmaking/DeleteTicket");
+        }
 
         public void CancelMatchmaking() {
-            if(_matchmakerCts != null) {
-                _matchmakerCts.Cancel();
-                _matchmakerCts.Dispose();
-                _matchmakerCts = null;
-            }
-
-            if(!string.IsNullOrEmpty(_matchmakerTicketId)) {
-                _ctx.LaunchSessionTask(DeleteMatchmakerTicketAsync(_matchmakerTicketId),
-                    "CancelMatchmaking/DeleteTicket");
-            }
-
-            _matchmakerTicketId = null;
+            _search.Cancel(DeleteTicket);
             _matchmakerQueueName = null;
-            _consecutiveMatchmakerPollFailures = 0;
             if(_ctx.Phase != SessionPhase.InGame) {
                 _ctx.SetFrontStatus(SessionPhase.Menu, "");
             }
@@ -71,12 +61,23 @@ namespace Network.Session {
         public async UniTask StartMatchmakerQuickPlayAsync(string mode) {
             if(_ctx == null || _actions == null) return;
 
-            await _ctx.EnsureSignedInAsync();
             CancelMatchmaking();
+            var ct = _search.Begin(_ctx.SessionLifetimeToken);
+            try {
+                await SearchAsync(mode, ct);
+            } catch(Exception) when(ct.IsCancellationRequested) {
+                // A stale failure must not re-enable menu buttons during another search.
+            } finally {
+                _search.Finish(ct);
+            }
+        }
 
+        private async UniTask SearchAsync(string mode, CancellationToken ct) {
+            await _ctx.EnsureSignedInAsync();
+            if(ct.IsCancellationRequested) return;
             PrepareQuickPlaySearchState(mode, out mode, out var maxPlayers);
 
-            if(await TryJoinInProgressAsync(mode, maxPlayers)) {
+            if(await TryJoinInProgressAsync(mode, maxPlayers, ct) || ct.IsCancellationRequested) {
                 return;
             }
 
@@ -90,19 +91,19 @@ namespace Network.Session {
                     $"[UGS Matchmaker] Creating ticket. mode='{mode}' queue='{_matchmakerQueueName}' playerId='{localPlayerId}'");
             }
 
-            var resp = await CreateMatchmakerTicketWithRetryAsync(attrs, players);
+            var resp = await CreateMatchmakerTicketWithRetryAsync(attrs, players, ct);
             if(resp == null) {
                 return;
             }
 
-            _matchmakerTicketId = resp.Id;
-            if(string.IsNullOrEmpty(_matchmakerTicketId)) {
+            if(!_search.AcceptTicket(ct, resp.Id, DeleteTicket)) return;
+            if(string.IsNullOrEmpty(_search.TicketId)) {
                 DevLog.LogError("[SessionManager] Matchmaker ticket id is empty.");
                 CancelMatchmaking();
                 return;
             }
 
-            await RunMatchmakerTicketPollingAsync(mode, maxPlayers);
+            await PollMatchmakerTicketAsync(mode, maxPlayers, ct);
         }
 
         private void PrepareQuickPlaySearchState(string requestedMode, out string mode, out int maxPlayers) {
@@ -124,6 +125,7 @@ namespace Network.Session {
 
             _matchmakerQueueName = GetQueueNameForMode(mode);
             if(string.IsNullOrEmpty(_matchmakerQueueName)) {
+                CancelMatchmaking();
                 DevLog.LogError("[SessionManager] Matchmaker queue name is empty.");
                 return false;
             }
@@ -145,7 +147,7 @@ namespace Network.Session {
 
         private async UniTask<CreateTicketResponse> CreateMatchmakerTicketWithRetryAsync(
             Dictionary<string, object> attrs,
-            List<Player> players) {
+            List<Player> players, CancellationToken ct) {
             const int createTicketMaxAttempts = 3;
             const int createTicketBaseDelayMs = 800;
 
@@ -154,6 +156,7 @@ namespace Network.Session {
                     var options = new CreateTicketOptions(_matchmakerQueueName, attrs);
                     return await MatchmakerService.Instance.CreateTicketAsync(players, options);
                 } catch(Exception e) when(attempt < createTicketMaxAttempts) {
+                    if(ct.IsCancellationRequested) return null;
                     if(IsTransientCreateTicketError(e)) {
                         var delayMs = createTicketBaseDelayMs * attempt;
                         if(Debug.isDebugBuild) {
@@ -162,7 +165,7 @@ namespace Network.Session {
                         }
 
                         try {
-                            await UniTask.Delay(delayMs, cancellationToken: _ctx.SessionLifetimeToken);
+                            await UniTask.Delay(delayMs, cancellationToken: ct);
                         } catch(OperationCanceledException) {
                             return null;
                         }
@@ -174,6 +177,7 @@ namespace Network.Session {
                     CancelMatchmaking();
                     return null;
                 } catch(Exception e) {
+                    if(ct.IsCancellationRequested) return null;
                     DevLog.LogError(
                         $"[UGS Matchmaker] CreateTicketAsync failed after {createTicketMaxAttempts} attempts: {e.Message}");
                     CancelMatchmaking();
@@ -184,34 +188,19 @@ namespace Network.Session {
             return null;
         }
 
-        private async UniTask RunMatchmakerTicketPollingAsync(string mode, int maxPlayers) {
-            _matchmakerCts = new CancellationTokenSource();
-            try {
-                if(Debug.isDebugBuild) {
-                    DevLog.Log($"[UGS Matchmaker] Ticket created: '{_matchmakerTicketId}'");
-                }
-
-                await PollMatchmakerTicketAsync(mode, maxPlayers, _matchmakerCts.Token);
-            } catch(OperationCanceledException) {
-                // Expected when user cancels matchmaking.
-            } finally {
-                if(_matchmakerCts != null) {
-                    _matchmakerCts.Dispose();
-                    _matchmakerCts = null;
-                }
-            }
-        }
-
         public void SetContext(ISessionContext ctx, IMatchmakerSessionActions actions) {
             _ctx = ctx;
             _actions = actions;
         }
 
         /// <summary>Polls for the host-created match lobby by matchId then joins via actions. Called when matchmaker assigns this client as non-host.</summary>
-        public async UniTask JoinPublicMatchByIdAsync(string matchId) {
+        public UniTask JoinPublicMatchByIdAsync(string matchId) =>
+            JoinPublicMatchByIdAsync(matchId, _ctx?.SessionLifetimeToken ?? default);
+
+        private async UniTask JoinPublicMatchByIdAsync(string matchId, CancellationToken ct) {
             if(_ctx == null || _actions == null) return;
             await _ctx.EnsureSignedInAsync();
-            if(string.IsNullOrEmpty(matchId)) return;
+            if(ct.IsCancellationRequested || string.IsNullOrEmpty(matchId)) return;
 
             if(Debug.isDebugBuild) {
                 DevLog.Log($"[SessionManager] Joining match as non-host. matchId='{matchId}'");
@@ -226,13 +215,14 @@ namespace Network.Session {
 
                 try {
                     var lobby = await _actions.QueryMatchLobbyByMatchIdAsync(matchId);
+                    if(ct.IsCancellationRequested) return;
                     if(lobby != null) {
                         if(Debug.isDebugBuild) {
                             DevLog.Log($"[SessionManager] Found lobby! lobbyId='{lobby.Id}'. Joining...");
                         }
 
-                        var joined = await _actions.JoinMatchLobbyByIdAsync(lobby.Id);
-                        if(joined) return;
+                        var joined = await _actions.JoinMatchLobbyByIdAsync(lobby.Id, ct);
+                        if(ct.IsCancellationRequested || joined) return;
                     }
                 } catch(LobbyServiceException ex) when(ex.Reason == LobbyExceptionReason.RateLimited) {
                     // Throttled; continue polling after delay.
@@ -243,12 +233,13 @@ namespace Network.Session {
 
                 try {
                     var delayMs = MatchmakerPollingPolicy.ResolveDiscoveryDelayMs(i);
-                    await UniTask.Delay(delayMs, cancellationToken: _ctx.SessionLifetimeToken);
+                    await UniTask.Delay(delayMs, cancellationToken: ct);
                 } catch(OperationCanceledException) {
                     return;
                 }
             }
 
+            if(ct.IsCancellationRequested) return;
             DevLog.LogError("[SessionManager] Timed out or failed waiting for match lobby. Returning to menu...");
             await _ctx.LeaveToMainMenuAsync();
         }
@@ -428,8 +419,9 @@ namespace Network.Session {
             }
         }
 
-        private async UniTask<bool> TryJoinInProgressAsync(string mode, int maxPlayers) {
-            var response = await QueryBackfillLobbiesWithFallbackAsync(mode);
+        private async UniTask<bool> TryJoinInProgressAsync(string mode, int maxPlayers, CancellationToken ct) {
+            var response = await QueryBackfillLobbiesWithFallbackAsync(mode, ct);
+            if(ct.IsCancellationRequested) return false;
             if(response == null) return false;
             if(response.Results == null || response.Results.Count == 0) {
                 if(Debug.isDebugBuild) {
@@ -440,13 +432,13 @@ namespace Network.Session {
             }
 
             var candidates = BuildBackfillCandidates(response.Results, mode, maxPlayers);
-            if(candidates.Count != 0) return await TryJoinBackfillCandidatesAsync(candidates, mode);
+            if(candidates.Count != 0) return await TryJoinBackfillCandidatesAsync(candidates, mode, ct);
             
             DevLog.LogWarning($"[SessionManager] Backfill: no joinable in-progress lobbies for mode='{mode}'.");
             return false;
         }
 
-        private async UniTask<QueryResponse> QueryBackfillLobbiesWithFallbackAsync(string mode) {
+        private async UniTask<QueryResponse> QueryBackfillLobbiesWithFallbackAsync(string mode, CancellationToken ct) {
             var indexedOptions = new QueryLobbiesOptions {
                 Count = 100,
                 Filters = new List<QueryFilter> {
@@ -456,7 +448,7 @@ namespace Network.Session {
             };
 
             var response = await QueryLobbiesForBackfillAsync(indexedOptions, mode, "IndexedModePublic");
-            if(response == null) return null;
+            if(ct.IsCancellationRequested || response == null) return null;
             if(response.Results is { Count: > 0 }) {
                 return response;
             }
@@ -498,16 +490,18 @@ namespace Network.Session {
             return candidates;
         }
 
-        private async UniTask<bool> TryJoinBackfillCandidatesAsync(List<Lobby> candidates, string mode) {
+        private async UniTask<bool> TryJoinBackfillCandidatesAsync(List<Lobby> candidates, string mode, CancellationToken ct) {
             _ctx.SetFrontStatus(SessionPhase.JoiningLobby, $"Joining in-progress {mode}...");
 
             foreach(var lobby in candidates) {
+                if(ct.IsCancellationRequested) return false;
                 if(Debug.isDebugBuild) {
                     DevLog.Log(
                         $"[SessionManager] Trying in-progress join: lobbyId='{lobby.Id}' players={GetLobbyPlayerCount(lobby)}/{lobby.MaxPlayers} mode='{mode}'.");
                 }
 
-                var joined = await _actions.JoinMatchLobbyByIdAsync(lobby.Id);
+                var joined = await _actions.JoinMatchLobbyByIdAsync(lobby.Id, ct);
+                if(ct.IsCancellationRequested) return false;
                 if(joined) {
                     FlowLog.Emit(FlowEventIds.QueueAssigned,
                         ("queue", "InProgressBackfill"),
@@ -542,7 +536,7 @@ namespace Network.Session {
         }
 
         private async UniTask<bool> TryHandleFoundMatchAssignmentAsync(string mode, int maxPlayers,
-            MatchIdAssignment assign) {
+            MatchIdAssignment assign, CancellationToken ct) {
             if(string.IsNullOrEmpty(assign.MatchId)) {
                 DevLog.LogError("[SessionManager] Matchmaking found but matchId is empty.");
                 CancelMatchmaking();
@@ -554,20 +548,20 @@ namespace Network.Session {
                 ("mode", mode),
                 ("matchId", assign.MatchId));
 
-            var results = await FetchMatchmakingResultsWithRetryAsync(assign.MatchId);
+            var results = await FetchMatchmakingResultsWithRetryAsync(assign.MatchId, ct);
+            if(ct.IsCancellationRequested) return false;
             if(results == null) {
                 CancelMatchmaking();
                 return false;
             }
 
-            await HandleStoredMatchmakerResultsAsync(mode, maxPlayers, assign.MatchId, results);
+            await HandleStoredMatchmakerResultsAsync(mode, maxPlayers, assign.MatchId, results, ct);
             return false;
         }
 
-        private async UniTask<StoredMatchmakingResults> FetchMatchmakingResultsWithRetryAsync(string matchId) {
+        private async UniTask<StoredMatchmakingResults> FetchMatchmakingResultsWithRetryAsync(string matchId, CancellationToken ct) {
             const int maxAttempts = 4;
             var delayMs = 250;
-            var ct = _matchmakerCts != null ? _matchmakerCts.Token : _ctx.SessionLifetimeToken;
 
             for(var attempt = 1; attempt <= maxAttempts; attempt++) {
                 try {
@@ -652,7 +646,7 @@ namespace Network.Session {
             switch(assign.Status) {
                 case MatchIdAssignment.StatusOptions.InProgress: {
                     if(Debug.isDebugBuild) {
-                        DevLog.Log($"[UGS Matchmaker] Ticket '{_matchmakerTicketId}' in progress...");
+                        DevLog.Log($"[UGS Matchmaker] Ticket '{_search.TicketId}' in progress...");
                     }
 
                     return await WaitMatchmakerPollIntervalAsync(0, ct);
@@ -667,10 +661,10 @@ namespace Network.Session {
                     return false;
                 case MatchIdAssignment.StatusOptions.Found: {
                     if(Debug.isDebugBuild) {
-                        DevLog.Log($"[UGS Matchmaker] Ticket '{_matchmakerTicketId}' found matchId='{assign.MatchId}'");
+                        DevLog.Log($"[UGS Matchmaker] Ticket '{_search.TicketId}' found matchId='{assign.MatchId}'");
                     }
 
-                    return await TryHandleFoundMatchAssignmentAsync(mode, maxPlayers, assign);
+                    return await TryHandleFoundMatchAssignmentAsync(mode, maxPlayers, assign, ct);
                 }
                 default:
                     throw new ArgumentOutOfRangeException();
@@ -690,23 +684,26 @@ namespace Network.Session {
         }
 
         private async UniTask PollMatchmakerTicketAsync(string mode, int maxPlayers, CancellationToken ct) {
+            var consecutiveFailures = 0;
             while(ct.IsCancellationRequested == false) {
                 TicketStatusResponse status;
                 try {
-                    status = await MatchmakerService.Instance.GetTicketAsync(_matchmakerTicketId);
+                    status = await MatchmakerService.Instance.GetTicketAsync(_search.TicketId);
                 } catch(Exception e) {
-                    _consecutiveMatchmakerPollFailures++;
-                    if(_consecutiveMatchmakerPollFailures >= 3 &&
+                    if(ct.IsCancellationRequested) return;
+                    consecutiveFailures++;
+                    if(consecutiveFailures >= 3 &&
                        ShouldEmitThrottledLog(ref _nextMatchmakerPollFailureLogTime, 10f)) {
                         DevLog.LogWarning(
-                            $"[SessionManager] Matchmaker poll failing repeatedly (count={_consecutiveMatchmakerPollFailures}): {e.Message}");
+                            $"[SessionManager] Matchmaker poll failing repeatedly (count={consecutiveFailures}): {e.Message}");
                     }
 
-                    if(await WaitMatchmakerPollIntervalAsync(_consecutiveMatchmakerPollFailures, ct) == false) return;
+                    if(await WaitMatchmakerPollIntervalAsync(consecutiveFailures, ct) == false) return;
                     continue;
                 }
 
-                _consecutiveMatchmakerPollFailures = 0;
+                if(ct.IsCancellationRequested) return;
+                consecutiveFailures = 0;
                 if(status == null) {
                     if(await WaitMatchmakerPollIntervalAsync(0, ct) == false) return;
                     continue;
@@ -726,7 +723,7 @@ namespace Network.Session {
 
                 if(Debug.isDebugBuild) {
                     var typeName = status.Type != null ? status.Type.Name : "null";
-                    DevLog.Log($"[UGS Matchmaker] Ticket '{_matchmakerTicketId}' status type='{typeName}'");
+                    DevLog.Log($"[UGS Matchmaker] Ticket '{_search.TicketId}' status type='{typeName}'");
                 }
 
                 if(await WaitMatchmakerPollIntervalAsync(0, ct) == false) return;
@@ -734,7 +731,7 @@ namespace Network.Session {
         }
 
         private async UniTask HandleStoredMatchmakerResultsAsync(string mode, int maxPlayers, string matchId,
-            StoredMatchmakingResults results) {
+            StoredMatchmakingResults results, CancellationToken ct) {
             if(results == null) {
                 DevLog.LogError(
                     $"[SessionManager] Matchmaker returned null results for matchId '{matchId}'. Returning to menu.");
@@ -765,9 +762,9 @@ namespace Network.Session {
             }
 
             if(localPlayerId == hostId) {
-                await RunStartPublicMatchAsHostAsync(mode, maxPlayers, matchId, results);
+                await RunStartPublicMatchAsHostAsync(mode, maxPlayers, matchId, results, ct);
             } else {
-                await JoinPublicMatchByIdAsync(matchId);
+                await JoinPublicMatchByIdAsync(matchId, ct);
             }
         }
 
@@ -776,13 +773,16 @@ namespace Network.Session {
         /// Called by SessionManager.StartPublicMatchAsHostAsync (IMatchmakerSessionActions) and from assignment handler.
         /// </summary>
         public async UniTask RunStartPublicMatchAsHostAsync(string mode, int maxPlayers, string matchId,
-            StoredMatchmakingResults results) {
+            StoredMatchmakingResults results, CancellationToken ct = default) {
             await _ctx.EnsureSignedInAsync();
+            if(ct.IsCancellationRequested) return;
             if(Debug.isDebugBuild) {
                 DevLog.Log(
                     $"[SessionManager] StartPublicMatchAsHostAsync: mode='{mode}' maxPlayers={maxPlayers} matchId='{matchId}'");
             }
 
+            // Assignment accepted. Exit the cancelable queue before creating a live host session.
+            _ctx.SetFrontStatus(SessionPhase.SynchronizingLoad, "Starting match...");
             _ctx.ApplyRuntimeMode(mode, "UgsPublicMatchHost");
 
             var expectedPlayerIds = BuildExpectedPlayerIds(results);
@@ -796,16 +796,22 @@ namespace Network.Session {
 
             var sessionCode =
                 await _actions.CreateDaSessionAsync(maxPlayers, false, "StartPublicMatchAsHostAsync");
+            if(ct.IsCancellationRequested) return;
             if(string.IsNullOrEmpty(sessionCode)) {
                 await _ctx.LeaveToMainMenuAsync();
                 return;
             }
 
             await _actions.CreatePublicMatchLobbyAsync(mode, maxPlayers, matchId, sessionCode);
+            if(ct.IsCancellationRequested) return;
             await _actions.PreFadePublicHostAsync();
+            if(ct.IsCancellationRequested) return;
             await _actions.MarkHostReadyAsync();
+            if(ct.IsCancellationRequested) return;
 
-            if(await _actions.WaitForPlayersReadyAsync(expectedPlayerIds, 60f, "PublicMatch") == false) {
+            var ready = await _actions.WaitForPlayersReadyAsync(expectedPlayerIds, 60f, "PublicMatch");
+            if(ct.IsCancellationRequested) return;
+            if(!ready) {
                 DevLog.LogError("[SessionManager] Timed out waiting for all players. Aborting to menu...");
                 await _ctx.LeaveToMainMenuAsync();
                 return;
@@ -819,6 +825,7 @@ namespace Network.Session {
                 }
             }
 
+            if(ct.IsCancellationRequested) return;
             if(!_actions.TryLoadGameplaySceneAsHost("StartPublicMatchAsHostAsync/LoadScene")) {
                 await _ctx.LeaveToMainMenuAsync();
             }

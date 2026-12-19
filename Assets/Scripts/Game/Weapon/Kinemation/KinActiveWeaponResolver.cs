@@ -176,7 +176,7 @@ namespace Game.Weapon.Kinemation {
         private ParticleSystem[] GetWeaponParticleSystems(FPSWeapon weapon) => _cache.GetParticleSystems(ActiveWeapon, weapon);
         private VisualEffect[] GetWeaponVisualEffects(FPSWeapon weapon) => _cache.GetVisualEffects(ActiveWeapon, weapon);
         private Light[] GetWeaponLights(FPSWeapon weapon) => _cache.GetLights(ActiveWeapon, weapon);
-        public Pdw90Animation[] GetActiveWeaponPdwAnimations() => _cache.GetPdwAnimations(ActiveWeapon);
+        public PDW90Animation[] GetActiveWeaponPdwAnimations() => _cache.GetPdwAnimations(ActiveWeapon);
         public AudioSource[] GetActiveWeaponAudioSources() => _cache.GetAudioSources(ActiveWeapon);
         private KinWeaponPartReferences GetActivePartReferences() => _cache.GetPartReferences(ActiveWeapon);
 

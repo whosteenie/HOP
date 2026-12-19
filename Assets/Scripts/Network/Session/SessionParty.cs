@@ -36,13 +36,14 @@ namespace Network.Session {
                     }
                 }
 
-                if(ctx.UgsPartyLobby != null) return;
+                if(ctx.UgsPartyLobby != null || _isCreatingPartyLobby) return;
             }
 
             _isCreatingPartyLobby = true;
             try {
                 await ctx.EnsureSignedInAsync();
 
+                if(ctx.UgsPartyLobby != null || ctx.IsLeaving || ctx.IsShuttingDown) return;
                 var currentPartyId = ctx.CurrentPartyId;
                 if(string.IsNullOrEmpty(currentPartyId)) {
                     currentPartyId = Guid.NewGuid().ToString();
@@ -60,6 +61,17 @@ namespace Network.Session {
                 };
 
                 var partyLobby = await LobbyService.Instance.CreateLobbyAsync("HOP Party", maxPlayers, options);
+                // A manual invite can finish while the menu's automatic solo create is in flight.
+                if(ctx.UgsPartyLobby != null || ctx.IsLeaving || ctx.IsShuttingDown) {
+                    if(ctx.UgsPartyLobby?.Id != partyLobby.Id) {
+                        try {
+                            await LobbyService.Instance.RemovePlayerAsync(partyLobby.Id, AuthenticationService.Instance.PlayerId);
+                        } catch(Exception ex) {
+                            DevLog.LogWarning($"[PartySync] Could not retire unused solo party: {ex.Message}");
+                        }
+                    }
+                    return;
+                }
                 ctx.SetUgsPartyLobby(partyLobby);
                 ctx.SetUgsMatchLobby(null);
                 var localUgsId = AuthenticationService.Instance.PlayerId;
@@ -67,6 +79,7 @@ namespace Network.Session {
 
                 await actions.UnsubscribeMatchLobbyAsync("CreatePartyLobbyAsync/ResetMatch");
                 await actions.EnsurePartyLobbySubscriptionAsync("CreatePartyLobbyAsync");
+                if(ctx.UgsPartyLobby?.Id != partyLobby.Id || ctx.IsLeaving || ctx.IsShuttingDown) return;
 
                 if(SteamClient.IsValid && SteamClient.IsLoggedOn) {
                     if(!ctx.CurrentLobby.HasValue) {
@@ -146,13 +159,14 @@ namespace Network.Session {
 
         public static async UniTask JoinPartyLobbyByCodeAsync(ISessionContext ctx, IPartySessionActions actions, string code) {
             await ctx.EnsureSignedInAsync();
-            if(string.IsNullOrEmpty(code)) return;
+            if(string.IsNullOrEmpty(code) || ctx.IsLeaving || ctx.IsShuttingDown) return;
 
             var options = new JoinLobbyByCodeOptions {
                 Player = BuildLobbyPlayer()
             };
 
             var partyLobby = await LobbyService.Instance.JoinLobbyByCodeAsync(code, options);
+            if(ctx.IsLeaving || ctx.IsShuttingDown || ctx.SessionLifetimeToken.IsCancellationRequested) return;
             ctx.SetUgsPartyLobby(partyLobby);
             ctx.SetUgsMatchLobby(null);
             var localUgsId = AuthenticationService.Instance.PlayerId;
@@ -161,6 +175,8 @@ namespace Network.Session {
             await actions.UnsubscribeMatchLobbyAsync("JoinPartyLobbyByCodeAsync/ResetMatch");
             await actions.EnsurePartyLobbySubscriptionAsync("JoinPartyLobbyByCodeAsync");
 
+            if(ctx.UgsPartyLobby?.Id != partyLobby.Id || ctx.IsLeaving || ctx.IsShuttingDown) return;
+            partyLobby = ctx.UgsPartyLobby;
             if(partyLobby is { Data: not null } && partyLobby.Data.TryGetValue(UgsPartyIdKey, out var partyIdObj) &&
                partyIdObj != null && !string.IsNullOrEmpty(partyIdObj.Value)) {
                 ctx.SetCurrentPartyId(partyIdObj.Value);
@@ -197,10 +213,13 @@ namespace Network.Session {
                     }
                 };
                 var updated = await LobbyService.Instance.UpdateLobbyAsync(partyLobby.Id, update);
+                if(ctx.UgsPartyLobby?.Id != partyLobby.Id || updated?.Id != partyLobby.Id ||
+                   updated.Version < ctx.UgsPartyLobby.Version) return;
                 ctx.SetUgsPartyLobby(updated);
                 partyActions.ResetMatchLobbyFollowState();
                 if(Debug.isDebugBuild) DevLog.Log("[SessionManager] Cleared stale followMatchLobbyId on party lobby.");
             } catch(LobbyServiceException ex) when(ex.Reason is LobbyExceptionReason.LobbyNotFound or LobbyExceptionReason.EntityNotFound) {
+                if(ctx.UgsPartyLobby?.Id != partyLobby.Id) return;
                 ctx.SetUgsPartyLobby(null);
                 await partyActions.UnsubscribePartyLobbyAsync("ResetPartyFollowStateIfHostAsync/LobbyMissing");
             } catch(Exception ex) {
@@ -272,6 +291,15 @@ namespace Network.Session {
                 if(string.IsNullOrEmpty(localUgsId)) return;
                 if(string.IsNullOrEmpty(mode)) return;
 
+                var partyId = ctx.UgsPartyLobby.Id;
+                if(!await hostActions.VerifyPartyRosterAsync()) {
+                    if(!ctx.IsLeaving && !ctx.IsShuttingDown && ctx.UgsPartyLobby?.Id == partyId) {
+                        DevLog.LogWarning("[PartySync] Could not confirm the private match roster. Retry start.");
+                        ctx.SetFrontStatus(ctx.Phase, "Party is still syncing. Try starting again.");
+                    }
+                    return;
+                }
+
                 ctx.ApplyRuntimeMode(mode, "UgsPrivateMatchHost");
                 FlowLog.Emit(FlowEventIds.QueueStarted,
                     ("mode", mode),
@@ -279,6 +307,11 @@ namespace Network.Session {
                     ("maxPlayers", maxPlayers));
 
                 await hostActions.PreFadePrivateHostAsync();
+                if(ctx.IsLeaving || ctx.IsShuttingDown) return;
+                if(ctx.UgsPartyLobby?.Id != partyId || ctx.UgsPartyLobby.HostId != localUgsId) {
+                    await hostActions.LeaveToMainMenuAsync();
+                    return;
+                }
                 SyncPartyIdFromPartyLobby(ctx);
 
                 var expectedPlayers = BuildExpectedPlayerIds(ctx.UgsPartyLobby, localUgsId);

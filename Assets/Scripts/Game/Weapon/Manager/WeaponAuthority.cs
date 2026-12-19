@@ -388,7 +388,6 @@ namespace Game.Weapon.Manager {
 
         public void ApplyServerWeaponSwitch(int weaponIndex) {
             if(!HasWeaponAuthority) return;
-            _root.ServerAuthoritativeWeaponIndex = weaponIndex;
             ClearServerReloadState();
             _root.ServerPullOutBlockedUntilTime = Time.time + GetPullOutBlockDuration();
         }
@@ -404,9 +403,7 @@ namespace Game.Weapon.Manager {
         }
 
         private int GetAuthoritativeWeaponIndex() {
-            return _root.ServerAuthoritativeWeaponIndex >= 0
-                ? _root.ServerAuthoritativeWeaponIndex
-                : _root.CurrentWeaponIndexInternal;
+            return _root.AuthoritativeWeaponIndex;
         }
 
         private float GetPullOutBlockDuration() {

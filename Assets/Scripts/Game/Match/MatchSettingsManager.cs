@@ -105,7 +105,13 @@ namespace Game.Match {
             };
         }
         public float GetKothHillSpeedMultiplier() => Mathf.Max(0.01f, GetKothHillSpeedPercent() / 100f);
-        public bool IsInfiniteMatchTimer() => GetMatchDurationSeconds() == 0;
+        public bool IsInfiniteMatchTimer() {
+#if UNITY_EDITOR
+            // An editor countdown can temporarily override an unlimited round on every peer.
+            if(MatchTimerManager.Instance != null && MatchTimerManager.Instance.HasPlaytestDeadline) return false;
+#endif
+            return GetMatchDurationSeconds() == 0;
+        }
 
         public static bool IsTeamBasedMode(string modeId) => modeId switch {
             "Team Deathmatch" => true,

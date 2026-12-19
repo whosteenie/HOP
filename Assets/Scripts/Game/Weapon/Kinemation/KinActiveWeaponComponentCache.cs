@@ -13,7 +13,7 @@ namespace Game.Weapon.Kinemation {
         private ParticleSystem[] _activeWeaponParticleSystems;
         private VisualEffect[] _activeWeaponVfxComponents;
         private Light[] _activeWeaponLights;
-        private Pdw90Animation[] _activeWeaponPdwAnimations;
+        private PDW90Animation[] _activeWeaponPdwAnimations;
         private AudioSource[] _activeWeaponAudioSources;
 
         public void Invalidate() {
@@ -71,7 +71,7 @@ namespace Game.Weapon.Kinemation {
             return GetWeaponComponents(activeWeapon, weapon, ref _activeWeaponLights);
         }
 
-        public Pdw90Animation[] GetPdwAnimations(FPSWeapon activeWeapon) {
+        public PDW90Animation[] GetPdwAnimations(FPSWeapon activeWeapon) {
             return GetActiveComponents(activeWeapon, ref _activeWeaponPdwAnimations);
         }
 

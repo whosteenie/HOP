@@ -361,39 +361,19 @@ namespace Game.Progression {
                 Data.stats.highestKillStreak = currentStreak;
             }
 
-            // Check KillStreak challenges
-            foreach(var challenge in Data.dailyChallenges) {
-                if (challenge.isCompleted) continue;
-                var def = GetChallenge(challenge.challengeID);
-                if (def == null || def.type != ChallengeType.KillStreak) continue;
-
-                // Update progress to the highest streak achieved
-                if (currentStreak > challenge.currentProgress) {
-                    challenge.currentProgress = currentStreak;
-                }
-
-                if(challenge.currentProgress < challenge.targetProgress) continue;
-                challenge.currentProgress = challenge.targetProgress;
-                challenge.isCompleted = true;
-                challenge.isCompleted = true;
-                AddXp(challenge.xpReward);
-                // Notify user?
-            }
+            UpdateChallengeProgress(ChallengeType.KillStreak, currentStreak);
         }
 
         private void RecordMatchComplete(string gamemode, int placement) {
             // Check MatchesPlayed
             UpdateChallengeProgress(ChallengeType.MatchesPlayed, 1, gamemode);
             
-            if (placement <= 5) {
-                 UpdateChallengeProgress(ChallengeType.Placement, 1, "top5");
-            }
-            if (placement <= 3) {
-                 UpdateChallengeProgress(ChallengeType.Placement, 1, "top3");
-            }
-            if (placement == 1) {
-                 UpdateChallengeProgress(ChallengeType.Placement, 1, "top1");
-            }
+            if(ChallengeRules.CountsForPlacement(placement, 5))
+                UpdateChallengeProgress(ChallengeType.Placement, 1, "top5");
+            if(ChallengeRules.CountsForPlacement(placement, 3))
+                UpdateChallengeProgress(ChallengeType.Placement, 1, "top3");
+            if(ChallengeRules.CountsForPlacement(placement, 1))
+                UpdateChallengeProgress(ChallengeType.Placement, 1, "top1");
         }
 
         private void RecordWallRunChain(int chainCount) {
@@ -472,10 +452,7 @@ namespace Game.Progression {
                 }
 
                 var previousProgress = challenge.currentProgress;
-                challenge.currentProgress += amount;
-                if(challenge.currentProgress > challenge.targetProgress) {
-                    challenge.currentProgress = challenge.targetProgress;
-                }
+                challenge.currentProgress = ChallengeRules.NextProgress(type, previousProgress, amount, challenge.targetProgress);
 
                 if(challenge.currentProgress != previousProgress) {
                     changed = true;

@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using Diagnostics;
 using Events;
 using Network.Contracts;
@@ -27,14 +26,25 @@ namespace Game.Match {
         public int PreMatchCountdownSeconds => GetComputedPreMatchCountdownSeconds();
 
         private Coroutine _stateRoutine;
-        private bool _hasDesignatedInitialIt;
+        // The deadline must outlive the original session owner, including during the opening delay.
+        private readonly NetworkVariable<double> _tagStartAt = new(-1d);
+        private bool _tagRosterDirty;
+        private double _retryTagRosterAt;
+        private readonly GunTagRoster _tagRoster = new();
         private readonly HashSet<ulong> _clientsScenePresented = new();
-        private readonly HashSet<ulong> _spawnedPlayerClientIds = new();
-        private readonly HashSet<ulong> _taggedPlayerClientIds = new();
         private bool _sessionOwnerCallbacksRegistered;
         private int _lastPublishedMatchSeconds = int.MinValue;
         private int _lastPublishedPreMatchSeconds = int.MinValue;
         private bool _suppressStateChangedCallback;
+        private bool _publishedLocalStart;
+        private readonly NetworkVariable<TeamKillScore> _teamKills = new();
+        internal TeamKillScore TeamKills => _teamKills.Value;
+
+        internal void RecordTeamKill(SpawnPoint.Team team) {
+            if(!HasMatchAuthority || CurrentState != MatchLifecycleState.Active ||
+               MatchSettingsManager.Instance == null || MatchSettingsManager.Instance.selectedGameModeId != "Team Deathmatch") return;
+            _teamKills.Value = TeamKills.WithKill(team);
+        }
 
         private bool HasMatchAuthority => NetworkAuthority.HasGlobalAuthority(this);
         private double CurrentServerTimeSeconds => NetworkManager != null ? NetworkManager.ServerTime.Time : Time.unscaledTimeAsDouble;
@@ -60,6 +70,7 @@ namespace Game.Match {
 
         public override void OnNetworkSpawn() {
             base.OnNetworkSpawn();
+            _publishedLocalStart = false;
             NetworkAuthority.TryConfigureSessionOwnerObject(this);
             RegisterSessionOwnerCallbacks();
             SubscribeGameplayEvents();
@@ -88,6 +99,7 @@ namespace Game.Match {
                     return;
                 }
                 case MatchLifecycleState.Active: {
+                    if(_tagRosterDirty && HasMatchAuthority) ReconcileTagRoster();
                     if(IsInfiniteMatchTimer()) return;
 
                     var currentSeconds = TimeRemainingSeconds;
@@ -114,7 +126,7 @@ namespace Game.Match {
             UnsubscribeGameplayEvents();
             _state.OnValueChanged -= OnLifecycleStateChanged;
             if(NetworkManager != null) {
-                NetworkManager.OnClientDisconnectCallback -= OnPreMatchClientDisconnected;
+                NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             }
             UnregisterSessionOwnerCallbacks();
             ClearInstanceIfCurrent();
@@ -125,7 +137,7 @@ namespace Game.Match {
             UnsubscribeGameplayEvents();
             _state.OnValueChanged -= OnLifecycleStateChanged;
             if(NetworkManager != null) {
-                NetworkManager.OnClientDisconnectCallback -= OnPreMatchClientDisconnected;
+                NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             }
             UnregisterSessionOwnerCallbacks();
 
@@ -174,12 +186,11 @@ namespace Game.Match {
         private void EnterAuthoritativeMode(bool resetState, string source) {
             NetworkAuthority.TryConfigureSessionOwnerObject(this);
             _clientsScenePresented.Clear();
-            _spawnedPlayerClientIds.Clear();
-            _taggedPlayerClientIds.Clear();
+            ScheduleTagRosterCheck();
 
             if(NetworkManager != null) {
-                NetworkManager.OnClientDisconnectCallback -= OnPreMatchClientDisconnected;
-                NetworkManager.OnClientDisconnectCallback += OnPreMatchClientDisconnected;
+                NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
+                NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
 
                 if(!resetState) {
                     foreach(var clientId in NetworkManager.ConnectedClientsIds) {
@@ -193,7 +204,8 @@ namespace Game.Match {
             StopStateRoutine();
 
             if(resetState) {
-                _hasDesignatedInitialIt = false;
+                _tagStartAt.Value = -1d;
+                _teamKills.Value = default;
                 _timeRemainingSeconds.Value = 0;
                 _preMatchCountdownEndServerTimeSeconds.Value = 0d;
                 _activeMatchEndServerTimeSeconds.Value = 0d;
@@ -214,7 +226,7 @@ namespace Game.Match {
             StopStateRoutine();
 
             if(NetworkManager != null) {
-                NetworkManager.OnClientDisconnectCallback -= OnPreMatchClientDisconnected;
+                NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             }
         }
 
@@ -322,16 +334,45 @@ namespace Game.Match {
                 ? 0d
                 : CurrentServerTimeSeconds + _timeRemainingSeconds.Value;
 
+            _tagStartAt.Value = matchSettings != null && matchSettings.selectedGameModeId == "Gun Tag"
+                ? CurrentServerTimeSeconds + GunTagRoster.OpeningDelaySeconds : -1d;
+            ScheduleTagRosterCheck();
             TransitionToState(MatchLifecycleState.Active, source);
-
-            if(matchSettings != null && matchSettings.selectedGameModeId == "Gun Tag") {
-                StartCoroutine(DesignateInitialItAfterDelay());
-            }
         }
 
-        private void EnterPostMatch(string source) {
-            if(!HasMatchAuthority) return;
+#if UNITY_EDITOR
+        internal bool CanControlPlaytest => HasMatchAuthority && CurrentState == MatchLifecycleState.Active &&
+            _state.CanClientWrite(NetworkManager.LocalClientId) &&
+            _activeMatchEndServerTimeSeconds.CanClientWrite(NetworkManager.LocalClientId);
 
+        internal bool HasPlaytestDeadline => CurrentState == MatchLifecycleState.Active &&
+            _activeMatchEndServerTimeSeconds.Value > 0d;
+
+        internal void SetPlaytestTimeRemaining() {
+            if(!CanControlPlaytest) return;
+            _timeRemainingSeconds.Value = 10;
+            _activeMatchEndServerTimeSeconds.Value = CurrentServerTimeSeconds + 10d;
+            // An unlimited round has no expiry coroutine yet.
+            if(_stateRoutine == null) StartStateRoutineForState(CurrentState);
+        }
+
+        internal void EndPlaytestMatch() {
+            if(CanControlPlaytest) EnterPostMatch("EditorPlaytest");
+        }
+#endif
+
+        internal void EnterPostMatch(string source) {
+            if(!HasMatchAuthority || !IsValidTransition(CurrentState, MatchLifecycleState.PostMatch)) return;
+
+            if(MatchSettingsManager.Instance != null && MatchSettingsManager.Instance.selectedGameModeId == "Gun Tag") {
+                var end = CurrentServerTimeSeconds;
+                if(_activeMatchEndServerTimeSeconds.Value > 0d) end = System.Math.Min(end, _activeMatchEndServerTimeSeconds.Value);
+                var endMs = (long)System.Math.Round(end * 1000d);
+                foreach(var player in MatchPlayerStateProxy.GetAllStates()) {
+                    if(player == null || !player.IsSpawned || !player.isTagged.Value) continue;
+                    player.TagTime.Value = player.TagTime.Value.SetRunning(false, endMs);
+                }
+            }
             _timeRemainingSeconds.Value = Mathf.Max(0, TimeRemainingSeconds);
             _preMatchCountdownEndServerTimeSeconds.Value = 0d;
             _activeMatchEndServerTimeSeconds.Value = 0d;
@@ -364,7 +405,7 @@ namespace Game.Match {
             StartStateRoutineForState(next);
         }
 
-        private static bool IsValidTransition(MatchLifecycleState previous, MatchLifecycleState next) {
+        public static bool IsValidTransition(MatchLifecycleState previous, MatchLifecycleState next) {
             return previous switch {
                 MatchLifecycleState.Initializing => next is MatchLifecycleState.WaitingForPlayers or
                     MatchLifecycleState.Countdown or MatchLifecycleState.Active,
@@ -399,7 +440,6 @@ namespace Game.Match {
                     break;
                 case MatchLifecycleState.Active:
                     PublishActiveUi();
-                    EventBus.Publish(new MatchStartedEvent());
                     break;
                 case MatchLifecycleState.PostMatch:
                     _lastPublishedMatchSeconds = int.MinValue;
@@ -469,12 +509,16 @@ namespace Game.Match {
             _lastPublishedMatchSeconds = int.MinValue;
         }
 
+        // Late joiners receive an already-active state, without an Active transition.
         private void PublishActiveUi() {
             EventBus.Publish(new PreMatchWaitingForPlayersEvent(false));
             var activeSeconds = TimeRemainingSeconds;
             EventBus.Publish(new SetMatchTimeEvent(activeSeconds));
             _lastPublishedMatchSeconds = activeSeconds;
             _lastPublishedPreMatchSeconds = int.MinValue;
+            if(_publishedLocalStart) return;
+            _publishedLocalStart = true;
+            EventBus.Publish(new MatchStartedEvent());
         }
 
         private int ResolveInitialPreMatchCountdownSeconds() {
@@ -507,11 +551,10 @@ namespace Game.Match {
             PublishStateTransition(previous, current);
         }
 
-        private void OnPreMatchClientDisconnected(ulong clientId) {
+        private void OnClientDisconnected(ulong clientId) {
             if(!HasMatchAuthority) return;
             _clientsScenePresented.Remove(clientId);
-            _spawnedPlayerClientIds.Remove(clientId);
-            _taggedPlayerClientIds.Remove(clientId);
+            ScheduleTagRosterCheck();
         }
 
         /// <summary>Server RPC: client reports that the gameplay scene is loaded and presented.</summary>
@@ -638,78 +681,54 @@ namespace Game.Match {
             return Mathf.Max(0, secondsRemaining);
         }
 
-        /// <summary>
-        /// Designates a random player as "it" after 5 seconds if no one is tagged yet (Tag mode only).
-        /// </summary>
-        private IEnumerator DesignateInitialItAfterDelay() {
-            yield return new WaitForSeconds(5f);
+        private void ScheduleTagRosterCheck() {
+            _tagRosterDirty = true;
+            _retryTagRosterAt = 0d;
+        }
 
-            if(_hasDesignatedInitialIt || !HasMatchAuthority || CurrentState != MatchLifecycleState.Active) yield break;
+        private void ReconcileTagRoster() {
+            var now = CurrentServerTimeSeconds;
+            if(_tagStartAt.Value < 0d) {
+                _tagRosterDirty = false;
+                return;
+            }
+            if(now < _retryTagRosterAt || NetworkManager.ShutdownInProgress ||
+               !GunTagRoster.CanAssignAt(now, _tagStartAt.Value, _activeMatchEndServerTimeSeconds.Value)) return;
 
-            var matchSettings = MatchSettingsManager.Instance;
-            if(matchSettings == null || matchSettings.selectedGameModeId != "Gun Tag") yield break;
+            var settings = MatchSettingsManager.Instance;
+            if(settings == null || !_tagStartAt.CanClientWrite(NetworkManager.LocalClientId)) return;
 
-            _spawnedPlayerClientIds.Clear();
-            _taggedPlayerClientIds.Clear();
+            // Snapshot on the next update, never between the two halves of a tag transfer.
+            _tagRosterDirty = false;
+            _tagRoster.Clear();
             EventBus.Publish(new PlayerTagBootstrapSnapshotRequestedEvent());
-
-            var allPlayers = _spawnedPlayerClientIds.ToList();
-            if(allPlayers.Count == 0) yield break;
-
-            var taggedPlayers = _taggedPlayerClientIds.ToList();
-
-            var maxInitialTaggedPlayers = allPlayers.Count > 1 ? allPlayers.Count - 1 : 1;
-            var configuredTaggedPlayers = Mathf.Clamp(matchSettings.taggedPlayers, 1, maxInitialTaggedPlayers);
-            var additionalTaggedPlayersNeeded = configuredTaggedPlayers - taggedPlayers.Count;
-            if(additionalTaggedPlayersNeeded <= 0) {
-                _hasDesignatedInitialIt = true;
-                yield break;
+            if(_tagRosterDirty || _tagRoster.Count == 0) {
+                // A state proxy may still be spawning or changing ownership.
+                _tagRosterDirty = true;
+                _retryTagRosterAt = now + 0.25d;
+                return;
             }
 
-            var untaggedPlayers = allPlayers.Where(playerClientId => !_taggedPlayerClientIds.Contains(playerClientId)).ToList();
-
-            for(var i = 0; i < additionalTaggedPlayersNeeded && untaggedPlayers.Count > 0; i++) {
-                var selectedIndex = Random.Range(0, untaggedPlayers.Count);
-                var selectedPlayerClientId = untaggedPlayers[selectedIndex];
-                untaggedPlayers.RemoveAt(selectedIndex);
-
-                EventBus.Publish(new InitialTagDesignationRequestedEvent(selectedPlayerClientId));
-            }
-
-            _hasDesignatedInitialIt = true;
-        }
-
-        private void OnPlayerNetworkSpawned(PlayerNetworkSpawnedEvent evt) {
-            if(evt == null) return;
-            _spawnedPlayerClientIds.Add(evt.ClientId);
-        }
-
-        private void OnPlayerNetworkDespawned(PlayerNetworkDespawnedEvent evt) {
-            if(evt == null) return;
-            _spawnedPlayerClientIds.Remove(evt.ClientId);
-            _taggedPlayerClientIds.Remove(evt.ClientId);
-        }
-
-        private void OnPlayerTagStateChanged(PlayerTagStateChangedEvent evt) {
-            if(evt == null) return;
-            _spawnedPlayerClientIds.Add(evt.PlayerId);
-
-            if(evt.IsTagged) {
-                _taggedPlayerClientIds.Add(evt.PlayerId);
-            } else {
-                _taggedPlayerClientIds.Remove(evt.PlayerId);
+            var change = _tagRoster.RequiredChange(settings.taggedPlayers);
+            var assign = change > 0;
+            for(var i = 0; i < System.Math.Abs(change); i++) {
+                var target = _tagRoster.TakeCandidate(assign, Random.Range);
+                EventBus.Publish(new TagDesignationRequestedEvent(target, assign));
             }
         }
+
+        private void OnPlayerNetworkSpawned(PlayerNetworkSpawnedEvent evt) => ScheduleTagRosterCheck();
+        private void OnPlayerNetworkDespawned(PlayerNetworkDespawnedEvent evt) => ScheduleTagRosterCheck();
+        private void OnPlayerTagStateChanged(PlayerTagStateChangedEvent evt) => ScheduleTagRosterCheck();
 
         private void OnTagBootstrapStateReported(PlayerTagBootstrapStateReportedEvent evt) {
-            if(evt == null) return;
-            _spawnedPlayerClientIds.Add(evt.PlayerClientId);
-
-            if(evt.IsTagged) {
-                _taggedPlayerClientIds.Add(evt.PlayerClientId);
-            } else {
-                _taggedPlayerClientIds.Remove(evt.PlayerClientId);
+            if(evt == null || !HasMatchAuthority || !NetworkManager.ConnectedClients.ContainsKey(evt.PlayerClientId)) return;
+            var state = MatchPlayerStateProxy.GetForPlayer(evt.PlayerClientId);
+            if(state == null || !state.IsSpawned || !state.isTagged.CanClientWrite(NetworkManager.LocalClientId)) {
+                _tagRosterDirty = true;
+                return;
             }
+            _tagRoster.Add(evt.PlayerClientId, evt.IsTagged);
         }
     }
 }

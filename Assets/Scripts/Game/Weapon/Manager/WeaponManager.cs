@@ -104,7 +104,13 @@ namespace Game.Weapon.Manager {
         internal Weapon.Core.Weapon CurrentWeaponInternal { get; private set; }
         internal bool IsPullingOutInternal { get; set; }
 
-        internal int ServerAuthoritativeWeaponIndex { get; set; } = -1;
+        internal int AuthoritativeWeaponIndex {
+            get {
+                var state = ResolvePlayerState();
+                return state != null && state.equippedWeaponIndex.Value >= 0
+                    ? state.equippedWeaponIndex.Value : CurrentWeaponIndexInternal;
+            }
+        }
         internal int ServerReloadWeaponIndex { get; set; } = -1;
         internal float ServerPullOutBlockedUntilTime { get; set; }
         internal int LastApprovedWeaponIndex { get; set; } = -1;
@@ -186,6 +192,9 @@ namespace Game.Weapon.Manager {
             base.OnNetworkSpawn();
             InitializeCoordinators();
             ValidateComponents();
+            NetworkManager.OnSessionOwnerPromoted += OnSessionOwnerPromoted;
+            MatchPlayerStateProxy.StateRegistered += OnPlayerStateRegistered;
+            MatchPlayerStateProxy.StateUnregistered += OnPlayerStateUnregistered;
             TryBindPlayerStateSubscriptions();
             EventBus.Subscribe<PostMatchStartedEvent>(OnPostMatchStarted);
             EventBus.Subscribe<PostMatchBlackoutReadyEvent>(OnPostMatchBlackoutReady);
@@ -201,7 +210,11 @@ namespace Game.Weapon.Manager {
             EventBus.Unsubscribe<MatchStartedEvent>(OnMatchStarted);
             EventBus.Unsubscribe<PodiumVisualsSnappedEvent>(OnPodiumVisualsSnapped);
             EventBus.Unsubscribe<PlayerHopballWeaponPresentationRequestedEvent>(OnHopballWeaponPresentationRequested);
+            if(NetworkManager != null) NetworkManager.OnSessionOwnerPromoted -= OnSessionOwnerPromoted;
+            MatchPlayerStateProxy.StateRegistered -= OnPlayerStateRegistered;
+            MatchPlayerStateProxy.StateUnregistered -= OnPlayerStateUnregistered;
             UnbindPlayerStateSubscriptions();
+            _cachedPlayerState = null;
             IsPostMatchFlowActive = false;
         }
 
@@ -547,9 +560,8 @@ namespace Game.Weapon.Manager {
         }
 
         internal MatchPlayerStateProxy ResolvePlayerState() {
-            if(_cachedPlayerState != null) {
-                return _cachedPlayerState;
-            }
+            if(_cachedPlayerState != null && _cachedPlayerState.IsSpawned &&
+               _cachedPlayerState.RepresentedClientId == OwnerClientId) return _cachedPlayerState;
 
             if(OwnerContext?.NetworkObject == null || !OwnerContext.NetworkObject.IsSpawned) {
                 return null;
@@ -559,6 +571,23 @@ namespace Game.Weapon.Manager {
             if(!MatchPlayerStateProxy.TryGetForPlayer(ownerClientId, out var playerState)) return null;
             _cachedPlayerState = playerState;
             return playerState;
+        }
+
+        private void OnSessionOwnerPromoted(ulong _) {
+            if(!IsSpawned || NetworkManager.ShutdownInProgress || IsPostMatchFlowActive) return;
+            var state = ResolvePlayerState();
+            if(state == null || CurrentWeaponIndexInternal < 0) return;
+            var slot = state.equippedWeaponIndex.Value;
+            if(slot < 0 || slot >= weaponDataList.Count) return;
+            if(Debug.isDebugBuild) {
+                DevLog.Log($"[MatchState] weapon local={NetworkManager.LocalClientId} player={OwnerClientId} replicated={slot} current={CurrentWeaponIndexInternal} pending={PendingPredictedWeaponIndex}");
+            }
+            // The old authority may have left without confirming a predicted switch.
+            if(IsOwner && PendingPredictedWeaponIndex >= 0) {
+                _switch.ConfirmPredictedWeaponSwitchOwner(slot);
+            } else if(slot != CurrentWeaponIndexInternal) {
+                OnReplicatedEquippedWeaponIndexChanged(CurrentWeaponIndexInternal, slot);
+            }
         }
 
         private void OnPlayerStateRegistered(ulong playerClientId, MatchPlayerStateProxy proxy) {
@@ -580,23 +609,24 @@ namespace Game.Weapon.Manager {
         }
 
         private void TryBindPlayerStateSubscriptions() {
-            MatchPlayerStateProxy.StateRegistered -= OnPlayerStateRegistered;
-            MatchPlayerStateProxy.StateRegistered += OnPlayerStateRegistered;
-            MatchPlayerStateProxy.StateUnregistered -= OnPlayerStateUnregistered;
-            MatchPlayerStateProxy.StateUnregistered += OnPlayerStateUnregistered;
-
             var playerState = ResolvePlayerState();
             if(playerState == null || _boundPlayerState == playerState) return;
 
             UnbindPlayerStateSubscriptions();
             playerState.equippedWeaponIndex.OnValueChanged += OnReplicatedEquippedWeaponIndexChanged;
             _boundPlayerState = playerState;
+
+            // A late binding may already contain a secondary weapon selected before migration.
+            if(CurrentWeaponIndexInternal < 0) return;
+            var slot = playerState.equippedWeaponIndex;
+            if(slot.Value >= 0 && slot.Value != CurrentWeaponIndexInternal) {
+                OnReplicatedEquippedWeaponIndexChanged(CurrentWeaponIndexInternal, slot.Value);
+            } else if(slot.Value < 0 && HasWeaponAuthority && slot.CanClientWrite(NetworkManager.LocalClientId)) {
+                slot.Value = CurrentWeaponIndexInternal;
+            }
         }
 
         private void UnbindPlayerStateSubscriptions() {
-            MatchPlayerStateProxy.StateRegistered -= OnPlayerStateRegistered;
-            MatchPlayerStateProxy.StateUnregistered -= OnPlayerStateUnregistered;
-
             if(_boundPlayerState == null) return;
             _boundPlayerState.equippedWeaponIndex.OnValueChanged -= OnReplicatedEquippedWeaponIndexChanged;
             _boundPlayerState = null;
@@ -610,10 +640,6 @@ namespace Game.Weapon.Manager {
             LastApprovedWeaponIndex = newValue;
             PendingPredictedWeaponIndex = -1;
 
-            if(HasWeaponAuthority) {
-                ServerAuthoritativeWeaponIndex = newValue;
-            }
-
             if(IsOwner) {
                 _switch.ApplyApprovedLocalWeaponSwitch(newValue, false);
             } else {
@@ -622,16 +648,15 @@ namespace Game.Weapon.Manager {
         }
 
         private void EquipInitialWeapon(int index) {
+            var slot = ResolvePlayerState()?.equippedWeaponIndex;
+            var canPublish = slot != null && HasWeaponAuthority && slot.CanClientWrite(NetworkManager.LocalClientId);
+            if(!canPublish && slot != null && slot.Value >= 0 && slot.Value < weaponDataList.Count) {
+                index = slot.Value;
+            }
             CurrentWeaponIndexInternal = Mathf.Clamp(index, 0, Mathf.Max(0, weaponDataList.Count - 1));
             LastApprovedWeaponIndex = CurrentWeaponIndexInternal;
             PendingPredictedWeaponIndex = -1;
-
-            if(ResolvePlayerState() != null) {
-                ServerAuthoritativeWeaponIndex = CurrentWeaponIndexInternal;
-                if(ReplicatedEquippedWeaponIndex.Value != CurrentWeaponIndexInternal) {
-                    ReplicatedEquippedWeaponIndex.Value = CurrentWeaponIndexInternal;
-                }
-            }
+            if(canPublish && slot.Value != CurrentWeaponIndexInternal) slot.Value = CurrentWeaponIndexInternal;
 
             var data = GetWeaponDataByIndex(CurrentWeaponIndexInternal);
             if(data == null || CurrentWeaponInternal == null) return;
