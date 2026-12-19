@@ -54,10 +54,9 @@ namespace Game.Weapon.Manager {
 
         public void DrainCurrentWeaponAmmoForTag() {
             if(!HasWeaponAuthority) return;
-            if(_root.CurrentWeaponIndexInternal < 0 ||
-               _root.CurrentWeaponIndexInternal >= _root.WeaponDataListRef.Count) return;
-
-            var data = _root.WeaponDataListRef[_root.CurrentWeaponIndexInternal];
+            var index = GetAuthoritativeWeaponIndex();
+            if(index < 0 || index >= _root.WeaponDataListRef.Count) return;
+            var data = _root.WeaponDataListRef[index];
             if(data == null) return;
             var magCapacity = _root.ResolveWeaponCapacity(data);
             if(magCapacity <= 0) {
@@ -66,16 +65,17 @@ namespace Game.Weapon.Manager {
                 return;
             }
 
-            _root.AmmoAuthorityRef.SetLocalAmmo(_root.CurrentWeaponIndexInternal, 0);
-            UpdateServerAmmo(_root.CurrentWeaponIndexInternal, 0);
-            _root.ApplyDrainedAmmoOwnerClientRpc(_root.CurrentWeaponIndexInternal, 0, magCapacity);
+            if(IsReloadInProgress(index)) ClearServerReloadState();
+            _root.AmmoAuthorityRef.SetLocalAmmo(index, 0);
+            UpdateServerAmmo(index, 0);
+            _root.ApplyDrainedAmmoOwnerClientRpc(index, 0, magCapacity);
         }
 
         public void ApplyDrainedAmmoOwnerClient(int weaponIndex, int ammo, int magSize) {
             _root.AmmoAuthorityRef.SetLocalAmmo(weaponIndex, Mathf.Max(0, ammo));
 
             if(_root.CurrentWeaponInternal != null && _root.CurrentWeaponIndexInternal == weaponIndex) {
-                _root.CurrentWeaponInternal.currentAmmo = Mathf.Max(0, ammo);
+                _root.CurrentWeaponInternal.ApplyTagDrain(Mathf.Max(0, ammo));
             }
 
             if(_root.IsOwner && _root.CurrentWeaponIndexInternal == weaponIndex) {

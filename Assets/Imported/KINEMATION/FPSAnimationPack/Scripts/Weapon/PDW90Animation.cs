@@ -52,7 +52,11 @@ namespace KINEMATION.FPSAnimationPack.Scripts.Weapon
     
         private void Update()
         {
-            float target = (float) _weapon.GetActiveAmmo() / _weapon.GetMaxAmmo();
+            if (!_beltPlayable.IsValid()) return;
+            if (_weapon == null || (_weapon is Object owner && !owner)) return;
+            int capacity = _weapon.GetMaxAmmo();
+            if (capacity <= 0) return;
+            float target = (float) _weapon.GetActiveAmmo() / capacity;
             _smoothAmmoWeight = Mathf.Lerp(_smoothAmmoWeight, 1f - target,
                 KMath.ExpDecayAlpha(45f, Time.deltaTime));
             _beltPlayable.SetTime(Mathf.Lerp(0f, beltAnimation.length * 0.7f, _smoothAmmoWeight));

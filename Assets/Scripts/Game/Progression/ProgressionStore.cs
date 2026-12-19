@@ -8,11 +8,11 @@ namespace Game.Progression {
     public static class ProgressionStore {
         private const string FileName = "progression.json";
 
-        public static void Save(PlayerProgressionData data) {
+        public static void Save(PlayerProgressionData data, string directory = null) {
             try {
-                var path = Path.Combine(Application.persistentDataPath, FileName);
+                var path = Path.Combine(directory ?? Application.persistentDataPath, FileName);
                 var json = JsonUtility.ToJson(data, false);
-                var protectedPayload = SecureJsonFile.Encode(path, json);
+                var protectedPayload = SecureJsonFile.Encode(path, json, directory);
                 File.WriteAllText(path, protectedPayload);
                 // DevLog.Log($"[ProgressionStore] Saved to {path}");
             } catch (Exception e) {
@@ -20,15 +20,15 @@ namespace Game.Progression {
             }
         }
 
-        public static PlayerProgressionData Load() {
-            var path = Path.Combine(Application.persistentDataPath, FileName);
+        public static PlayerProgressionData Load(string directory = null) {
+            var path = Path.Combine(directory ?? Application.persistentDataPath, FileName);
             if (!File.Exists(path)) {
                 return new PlayerProgressionData();
             }
 
             try {
                 var raw = File.ReadAllText(path);
-                var decodeResult = SecureJsonFile.TryDecode(path, raw, out var json);
+                var decodeResult = SecureJsonFile.TryDecode(path, raw, out var json, directory);
                 if (decodeResult == SecureJsonFile.DecodeResult.InvalidOrTampered) {
                     DevLog.LogWarning("[ProgressionStore] progression.json failed integrity checks. Resetting progression.");
                     QuarantineCorrupt(path);
@@ -43,7 +43,7 @@ namespace Game.Progression {
                 }
 
                 if (decodeResult == SecureJsonFile.DecodeResult.LegacyPlaintext) {
-                    Save(loaded); // One-time migration from plaintext progression.
+                    Save(loaded, directory); // One-time migration from plaintext progression.
                 }
 
                 return loaded;

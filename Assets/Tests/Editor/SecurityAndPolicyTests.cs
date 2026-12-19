@@ -5,7 +5,7 @@ using Game.Settings;
 using NUnit.Framework;
 
 namespace Tests.Editor {
-    public class SecurityAndPolicyTests {
+    public class SecurityAndPolicyTests : IsolatedSaveTests {
         private sealed class ContextProbeEvent : GameEvent { }
 
         [Test]
@@ -13,8 +13,8 @@ namespace Tests.Editor {
             const string logicalPath = "tests/settings.json";
             const string json = "{\"value\":42,\"name\":\"hop\"}";
 
-            var encoded = SecureJsonFile.Encode(logicalPath, json);
-            var result = SecureJsonFile.TryDecode(logicalPath, encoded, out var decoded);
+            var encoded = SecureJsonFile.Encode(logicalPath, json, SaveDirectory);
+            var result = SecureJsonFile.TryDecode(logicalPath, encoded, out var decoded, SaveDirectory);
 
             Assert.That(result, Is.EqualTo(SecureJsonFile.DecodeResult.Success));
             Assert.That(decoded, Is.EqualTo(json));
@@ -25,10 +25,10 @@ namespace Tests.Editor {
             const string logicalPath = "tests/progression.json";
             const string json = "{\"xp\":1234}";
 
-            var encoded = SecureJsonFile.Encode(logicalPath, json);
+            var encoded = SecureJsonFile.Encode(logicalPath, json, SaveDirectory);
             var tampered = encoded + "x";
 
-            var result = SecureJsonFile.TryDecode(logicalPath, tampered, out _);
+            var result = SecureJsonFile.TryDecode(logicalPath, tampered, out _, SaveDirectory);
             Assert.That(result, Is.EqualTo(SecureJsonFile.DecodeResult.InvalidOrTampered));
         }
 
@@ -37,7 +37,7 @@ namespace Tests.Editor {
             const string logicalPath = "tests/legacy.json";
             const string plaintext = "{\"legacy\":true}";
 
-            var result = SecureJsonFile.TryDecode(logicalPath, plaintext, out var decoded);
+            var result = SecureJsonFile.TryDecode(logicalPath, plaintext, out var decoded, SaveDirectory);
 
             Assert.That(result, Is.EqualTo(SecureJsonFile.DecodeResult.LegacyPlaintext));
             Assert.That(decoded, Is.EqualTo(plaintext));
@@ -61,7 +61,7 @@ namespace Tests.Editor {
         [Test]
         public void MatchmakerPollingPolicy_DiscoveryDelay_IsConstant() {
             var policyType = GetPolicyType();
-            var method = policyType.GetMethod("ResolveMatchLobbyDiscoveryDelayMs", BindingFlags.Public | BindingFlags.Static);
+            var method = policyType.GetMethod("ResolveDiscoveryDelayMs", BindingFlags.Public | BindingFlags.Static);
             Assert.That(method, Is.Not.Null);
 
             var first = InvokeStaticInt(method, 0);
@@ -87,7 +87,7 @@ namespace Tests.Editor {
             Assert.That(entries.Count, Is.EqualTo(24));
 
             var firstEntry = entries[0];
-            var valueField = firstEntry.GetType().GetField("value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var valueField = firstEntry.GetType().GetField("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             Assert.That(valueField, Is.Not.Null);
             var storedValue = valueField.GetValue(firstEntry) as string;
             Assert.That(storedValue, Is.Not.Null);
@@ -97,7 +97,7 @@ namespace Tests.Editor {
         private static Type GetPolicyType() {
             var policyType = Type.GetType("Network.Session.MatchmakerPollingPolicy, Network");
             if(policyType == null) {
-                foreach(var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+                foreach(var assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies()) {
                     policyType = assembly.GetType("Network.Session.MatchmakerPollingPolicy", throwOnError: false);
                     if(policyType != null) {
                         break;

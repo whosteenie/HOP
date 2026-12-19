@@ -313,17 +313,8 @@ namespace Events.Editor {
         }
 
         private static void AutoPopulateEventTypes(EventBusLogSettings settings) {
-            var eventTypes = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(assembly => {
-                    try {
-                        return assembly.GetTypes();
-                    } catch {
-                        return Enumerable.Empty<Type>();
-                    }
-                })
-                .Where(type => typeof(GameEvent).IsAssignableFrom(type) &&
-                               !type.IsAbstract &&
-                               !type.IsInterface)
+            var eventTypes = TypeCache.GetTypesDerivedFrom<GameEvent>()
+                .Where(type => !type.IsAbstract)
                 .OrderBy(type => type.Name)
                 .ToList();
 

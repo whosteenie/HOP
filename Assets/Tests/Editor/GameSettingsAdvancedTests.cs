@@ -7,26 +7,13 @@ using UnityEngine;
 namespace Tests.Editor {
     public class GameSettingsAdvancedTests {
         private static MethodInfo validateAndClampMethod;
-        private static MethodInfo migrateFromPlayerPrefsMethod;
 
         [OneTimeSetUp]
         public void OneTimeSetUp() {
             var gameSettingsType = typeof(GameSettings);
             validateAndClampMethod = gameSettingsType.GetMethod("ValidateAndClamp", BindingFlags.NonPublic | BindingFlags.Static);
-            migrateFromPlayerPrefsMethod = gameSettingsType.GetMethod("MigrateFromPlayerPrefs", BindingFlags.NonPublic | BindingFlags.Static);
 
             Assert.That(validateAndClampMethod, Is.Not.Null);
-            Assert.That(migrateFromPlayerPrefsMethod, Is.Not.Null);
-        }
-
-        [SetUp]
-        public void SetUp() {
-            PlayerPrefs.DeleteAll();
-        }
-
-        [TearDown]
-        public void TearDown() {
-            PlayerPrefs.DeleteAll();
         }
 
         [Test]
@@ -122,19 +109,20 @@ namespace Tests.Editor {
 
         [Test]
         public void MigrateFromPlayerPrefs_UsesLegacyKeysIncludingFallbackSensitivity() {
-            PlayerPrefs.SetFloat("MasterVolume", -12f);
-            PlayerPrefs.SetFloat("MusicVolume", -15f);
-            PlayerPrefs.SetFloat("SFXVolume", -3f);
-            PlayerPrefs.SetFloat("SensitivityX", 1.75f);
-            PlayerPrefs.SetInt("CrosshairColor", 2);
-            PlayerPrefs.SetString("Social_MutedPlayers", " 123 ,456,, 789 ");
-            PlayerPrefs.SetString("Social_BlockedPlayers", "abc, def");
-            PlayerPrefs.SetString("Keybind_forward_0", "<Keyboard>/w");
-            PlayerPrefs.SetString("Keybind_forward_1", "<Keyboard>/upArrow");
-            PlayerPrefs.Save();
+            var prefs = new Dictionary<string, object> {
+                ["MasterVolume"] = -12f,
+                ["MusicVolume"] = -15f,
+                ["SFXVolume"] = -3f,
+                ["SensitivityX"] = 1.75f,
+                ["CrosshairColor"] = 2,
+                ["Social_MutedPlayers"] = " 123 ,456,, 789 ",
+                ["Social_BlockedPlayers"] = "abc, def",
+                ["Keybind_forward_0"] = "<Keyboard>/w",
+                ["Keybind_forward_1"] = "<Keyboard>/upArrow",
+            };
 
             var data = new SettingsData();
-            migrateFromPlayerPrefsMethod.Invoke(null, new object[] { data });
+            new LegacySettingsMigration(prefs).Apply(data);
 
             Assert.That(data.audio.masterVolumeDb, Is.EqualTo(-12f));
             Assert.That(data.audio.musicVolumeDb, Is.EqualTo(-15f));

@@ -86,6 +86,7 @@ namespace Game.Match {
         public NetworkVariable<float> replicatedDamageMultiplier = new(1f);
 
         public NetworkVariable<int> tags = new();
+        public NetworkVariable<int> hillPoints = new();
 
         public NetworkVariable<int> tagged = new();
 
@@ -151,6 +152,7 @@ namespace Game.Match {
             pingMs.Reset(0);
             replicatedDamageMultiplier.Reset(1f);
             tags.Reset(0);
+            hillPoints.Reset(0);
             tagged.Reset(0);
             TagTime.Reset(default);
             isTagged.Reset(false);

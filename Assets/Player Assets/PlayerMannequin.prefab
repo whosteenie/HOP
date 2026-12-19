@@ -4217,6 +4217,10 @@ PrefabInstance:
       propertyPath: EmissionModule.rateOverDistance.scalar
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 5086176512950515330, guid: 7fe442e36a3186d41a831339382b770c, type: 3}
+      propertyPath: EmissionModule.rateOverTime.maxCurve.m_Curve.Array.size
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5669352840020935470, guid: 7fe442e36a3186d41a831339382b770c, type: 3}
       propertyPath: m_IsActive
       value: 0

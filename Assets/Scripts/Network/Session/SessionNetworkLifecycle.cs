@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Diagnostics;
@@ -169,32 +170,42 @@ namespace Network.Session {
             INetworkLifecycleActions lifecycleActions,
             int maxPlayers,
             bool isPrivateMatch,
-            string contextLabel) {
+            string contextLabel,
+            CancellationToken cancellationToken) {
             var startupTraceId = Guid.NewGuid().ToString("N")[..8];
             var startupBeginTime = Time.realtimeSinceStartup;
             BeginDaStartupWindow();
             try {
+                DevLog.Log($"[SessionManager] DA host {startupTraceId} cleaning up previous session.");
                 await lifecycleActions.CleanupNetworkAsync();
+                cancellationToken.ThrowIfCancellationRequested();
                 ApplyLocalConnectionPayload(ctx, isPrivateMatch);
 
                 const int maxAttempts = 2;
                 for(var attempt = 1; attempt <= maxAttempts; attempt++) {
                     try {
                         var options = BuildDaSessionOptions(ctx, maxPlayers, isPrivateMatch);
-                        var hostSession = await MultiplayerService.Instance.CreateSessionAsync(options);
+                        DevLog.Log($"[SessionManager] DA host {startupTraceId} requesting UGS session, attempt {attempt}.");
+                        var hostSession = await MultiplayerService.Instance.CreateSessionAsync(options, cancellationToken);
+                        if(cancellationToken.IsCancellationRequested) {
+                            await LeaveSessionAsync(hostSession, "Canceled host startup");
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
                         daActions.BindActiveSession(hostSession);
                         if(!Debug.isDebugBuild) return hostSession.Code;
                         var elapsedMs = Mathf.RoundToInt((Time.realtimeSinceStartup - startupBeginTime) * 1000f);
                         DevLog.Log(
                             $"[SessionManager] DA create success trace={startupTraceId} context={contextLabel} attempt={attempt}/{maxAttempts} elapsedMs={elapsedMs} sessionId='{hostSession.Id}' code='{hostSession.Code}'.");
                         return hostSession.Code;
+                    } catch(Exception) when(cancellationToken.IsCancellationRequested) {
+                        throw new OperationCanceledException(cancellationToken);
                     } catch(Exception ex) when(attempt < maxAttempts && IsRetryableDaStartupException(ex)) {
                         if(Debug.isDebugBuild) {
                             var elapsedMs = Mathf.RoundToInt((Time.realtimeSinceStartup - startupBeginTime) * 1000f);
                             DevLog.LogWarning(
                                 $"[SessionManager] DA create retry trace={startupTraceId} context={contextLabel} attempt={attempt}/{maxAttempts} elapsedMs={elapsedMs} reason={GetExceptionTypeChain(ex)}");
                         }
-                        await UniTask.Delay(350, cancellationToken: ctx.SessionLifetimeToken);
+                        await UniTask.Delay(350, cancellationToken: cancellationToken);
                     } catch(Exception ex) {
                         var elapsedMs = Mathf.RoundToInt((Time.realtimeSinceStartup - startupBeginTime) * 1000f);
                         DevLog.LogError(

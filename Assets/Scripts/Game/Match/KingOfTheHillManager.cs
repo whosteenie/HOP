@@ -391,7 +391,6 @@ namespace Game.Match {
 
             switch(controllingTeam) {
                 case SpawnPoint.Team.None:
-                    break;
                 case null:
                     return; // No points
                 case SpawnPoint.Team.TeamA:
@@ -404,6 +403,7 @@ namespace Game.Match {
                     throw new ArgumentOutOfRangeException();
             }
 
+            _currentHill.CreditOccupants(controllingTeam.Value, EffectivePointsPerInterval);
             CheckWinCondition();
         }
 

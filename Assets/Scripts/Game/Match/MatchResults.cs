@@ -26,6 +26,7 @@ namespace Game.Match {
             public float Damage;
             public long TaggedMilliseconds;
             public int Tags;
+            public int HillPoints;
             public float AverageSpeed;
         }
 
@@ -43,9 +44,12 @@ namespace Game.Match {
             int teamAScore, int teamBScore) {
             var tag = mode == "Gun Tag";
             var teams = mode is "Team Deathmatch" or "Hopball" or "KOTH";
-            var ranked = (tag
-                ? players.OrderBy(p => p.TaggedMilliseconds).ThenByDescending(p => p.Tags)
-                : players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.Damage)).ToArray();
+            var ranked = (mode switch {
+                "Gun Tag" => players.OrderBy(p => p.TaggedMilliseconds).ThenByDescending(p => p.Tags),
+                "KOTH" => players.OrderByDescending(p => p.HillPoints).ThenByDescending(p => p.Kills)
+                    .ThenByDescending(p => p.Damage),
+                _ => players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.Damage)
+            }).ToArray();
 
             var winner = teamAScore == teamBScore ? Team.None : teamAScore > teamBScore ? Team.TeamA : Team.TeamB;
             var awards = new Award[ranked.Length];
@@ -54,7 +58,8 @@ namespace Game.Match {
                 var player = ranked[i];
                 var tied = i > 0 && (tag
                     ? player.TaggedMilliseconds == ranked[i - 1].TaggedMilliseconds && player.Tags == ranked[i - 1].Tags
-                    : player.Kills == ranked[i - 1].Kills && player.Damage == ranked[i - 1].Damage);
+                    : (mode != "KOTH" || player.HillPoints == ranked[i - 1].HillPoints) &&
+                      player.Kills == ranked[i - 1].Kills && player.Damage == ranked[i - 1].Damage);
                 if(!tied) place = i + 1;
 
                 var outcome = place == 1 ? Outcome.Win : Outcome.Loss;

@@ -330,6 +330,17 @@ namespace Game.Weapon.Core {
             _reload.StartReload();
         }
 
+        internal void ApplyTagDrain(int ammo) {
+            currentAmmo = ammo;
+            AutoReloadArmed = true;
+            if(IsReloading) {
+                // Authority already canceled the reload. Don't echo a stale ammo report.
+                _reload.CancelReload(reportToAuthority: false);
+            } else {
+                KinDriver?.SyncActiveAmmo(ammo);
+            }
+        }
+
         public void CancelReloadForWeaponSwitch() {
             _reload.CancelReloadForWeaponSwitch();
         }

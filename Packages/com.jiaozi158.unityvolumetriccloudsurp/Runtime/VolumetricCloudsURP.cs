@@ -239,7 +239,9 @@ public class VolumetricCloudsURP : ScriptableRendererFeature
         // Store the current enable state of volumetric clouds in a global shader keyword
         bool isDebugger = DebugManager.instance.isAnyDebugUIActive;
         var stack = VolumeManager.instance.stack;
-        VolumetricClouds cloudsVolume = stack.GetComponent<VolumetricClouds>();
+        // Camera stacking can create a renderer before URP has initialized its volume stack.
+        // Still construct the passes here. AddRenderPasses evaluates the active camera's stack.
+        VolumetricClouds cloudsVolume = stack is { isValid: true } ? stack.GetComponent<VolumetricClouds>() : null;
         bool isVolumeActive = cloudsVolume != null && cloudsVolume.IsActive() && (!isDebugger || renderingDebugger);
 
         if (!isActive || !isVolumeActive)

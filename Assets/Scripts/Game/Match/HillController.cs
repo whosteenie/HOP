@@ -9,13 +9,13 @@ using Random = UnityEngine.Random;
 namespace Game.Match {
     /// <summary>
     /// Controls the Hill behavior: wandering and detecting players.
-    /// Uses a simple bounds reflection system for movement (bounces off walls like a Roomba).
+    /// Reflects at map bounds and passes through buildings.
     /// </summary>
     public class HillController : NetworkBehaviour {
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
 
-        private enum HillState {
+        internal enum HillState {
             Uncontested,
             Contested,
             ControlledTeamA,
@@ -42,6 +42,13 @@ namespace Game.Match {
         // Runtime State
         private readonly NetworkVariable<HillState> _currentState = new();
         private readonly Dictionary<ulong, SpawnPoint.Team> _occupantsByClientId = new();
+
+        internal void CreditOccupants(SpawnPoint.Team team, int points) {
+            foreach(var (clientId, occupantTeam) in _occupantsByClientId) {
+                if(occupantTeam != team || !MatchPlayerStateProxy.TryGetForPlayer(clientId, out var state)) continue;
+                state.hillPoints.Value += points;
+            }
+        }
 
         private bool _isMoving;
         private Vector3 _targetPosition;

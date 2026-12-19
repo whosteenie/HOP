@@ -58,7 +58,7 @@ namespace Game.Weapon.Core {
             CancelReload();
         }
 
-        public void CancelReload() {
+        public void CancelReload(bool reportToAuthority = true) {
             if(!_weapon.Reloading) return;
 
             if(!_weapon.UseKinemationInternalSoundsInternal() &&
@@ -83,7 +83,7 @@ namespace Game.Weapon.Core {
             }
 
             _weapon.ExitReloadAnimationInternal();
-            _weapon.SyncServerWeaponStateInternal(WeaponAmmoSyncReason.ReloadCanceled);
+            if(reportToAuthority) _weapon.SyncServerWeaponStateInternal(WeaponAmmoSyncReason.ReloadCanceled);
         }
 
         public void ResetWeapon() {

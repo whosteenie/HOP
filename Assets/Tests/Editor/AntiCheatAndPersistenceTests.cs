@@ -10,25 +10,16 @@ using NUnit.Framework;
 using UnityEngine;
 
 namespace Tests.Editor {
-    public class AntiCheatAndPersistenceTests {
-        private static readonly string SettingsPath = Path.Combine(Application.persistentDataPath, "settings.json");
-        private static readonly string SettingsBackupPath = Path.Combine(Application.persistentDataPath, "settings.bak.json");
-        private static readonly string ProgressionPath = Path.Combine(Application.persistentDataPath, "progression.json");
+    public class AntiCheatAndPersistenceTests : IsolatedSaveTests {
+        private string SettingsPath => Path.Combine(SaveDirectory, "settings.json");
+        private string SettingsBackupPath => Path.Combine(SaveDirectory, "settings.bak.json");
+        private string ProgressionPath => Path.Combine(SaveDirectory, "progression.json");
 
         [SetUp]
-        public void SetUp() {
-            Directory.CreateDirectory(Application.persistentDataPath);
-            CleanupSettingsArtifacts();
-            CleanupProgressionArtifacts();
-            ClearRateLimiterCache();
-        }
+        public void SetUp() => ClearRateLimiterCache();
 
         [TearDown]
-        public void TearDown() {
-            CleanupSettingsArtifacts();
-            CleanupProgressionArtifacts();
-            ClearRateLimiterCache();
-        }
+        public void TearDown() => ClearRateLimiterCache();
 
         [Test]
         public void RpcRateLimiter_BlocksAfterLimitWithinWindow() {
@@ -115,7 +106,7 @@ namespace Tests.Editor {
             first.controls.sensitivity = 1.25f;
             first.video.mainMenuBackgroundSelection = "Arena";
 
-            SettingsFile.Save(first);
+            SettingsFile.Save(first, SaveDirectory);
             Assert.That(File.Exists(SettingsPath), Is.True);
             Assert.That(File.Exists(SettingsBackupPath), Is.False, "Backup should not exist on first save.");
 
@@ -124,10 +115,10 @@ namespace Tests.Editor {
             second.video.mainMenuBackgroundSelection = "Random";
             second.social.voiceInputDevice = "Mic A";
 
-            SettingsFile.Save(second);
+            SettingsFile.Save(second, SaveDirectory);
             Assert.That(File.Exists(SettingsBackupPath), Is.True, "Second save should create/update backup.");
 
-            var loadedOk = SettingsFile.TryLoad(out var loaded);
+            var loadedOk = SettingsFile.TryLoad(out var loaded, SaveDirectory);
             Assert.That(loadedOk, Is.True);
             Assert.That(loaded, Is.Not.Null);
             Assert.That(loaded.controls.sensitivity, Is.EqualTo(2.5f));
@@ -136,14 +127,13 @@ namespace Tests.Editor {
 
         [Test]
         public void SettingsFile_QuarantineCorrupt_MovesCurrentSettings() {
-            Directory.CreateDirectory(Application.persistentDataPath);
             File.WriteAllText(SettingsPath, "corrupt_payload");
 
-            var existing = new HashSet<string>(Directory.GetFiles(Application.persistentDataPath, "settings.corrupt.*.json"));
-            SettingsFile.QuarantineCorrupt();
+            var existing = new HashSet<string>(Directory.GetFiles(SaveDirectory, "settings.corrupt.*.json"));
+            SettingsFile.QuarantineCorrupt(SaveDirectory);
 
             Assert.That(File.Exists(SettingsPath), Is.False);
-            var updated = new HashSet<string>(Directory.GetFiles(Application.persistentDataPath, "settings.corrupt.*.json"));
+            var updated = new HashSet<string>(Directory.GetFiles(SaveDirectory, "settings.corrupt.*.json"));
             updated.ExceptWith(existing);
             Assert.That(updated.Count, Is.GreaterThanOrEqualTo(1));
         }
@@ -158,10 +148,10 @@ namespace Tests.Editor {
             data.stats.kills = 9;
             data.stats.deaths = 2;
 
-            ProgressionStore.Save(data);
+            ProgressionStore.Save(data, SaveDirectory);
             Assert.That(File.Exists(ProgressionPath), Is.True);
 
-            var loaded = ProgressionStore.Load();
+            var loaded = ProgressionStore.Load(SaveDirectory);
             Assert.That(loaded.level, Is.EqualTo(7));
             Assert.That(loaded.currentXp, Is.EqualTo(123));
             Assert.That(loaded.totalXp, Is.EqualTo(456));
@@ -175,49 +165,20 @@ namespace Tests.Editor {
                 level = 4,
                 currentXp = 99
             };
-            ProgressionStore.Save(data);
+            ProgressionStore.Save(data, SaveDirectory);
             Assert.That(File.Exists(ProgressionPath), Is.True);
 
-            var existing = new HashSet<string>(Directory.GetFiles(Application.persistentDataPath, "progression.corrupt.*.json"));
+            var existing = new HashSet<string>(Directory.GetFiles(SaveDirectory, "progression.corrupt.*.json"));
             File.AppendAllText(ProgressionPath, "tamper");
 
-            var loaded = ProgressionStore.Load();
+            var loaded = ProgressionStore.Load(SaveDirectory);
             Assert.That(loaded.level, Is.EqualTo(1));
             Assert.That(loaded.currentXp, Is.EqualTo(0));
 
-            var updated = new HashSet<string>(Directory.GetFiles(Application.persistentDataPath, "progression.corrupt.*.json"));
+            var updated = new HashSet<string>(Directory.GetFiles(SaveDirectory, "progression.corrupt.*.json"));
             updated.ExceptWith(existing);
             Assert.That(updated.Count, Is.GreaterThanOrEqualTo(1));
             Assert.That(File.Exists(ProgressionPath), Is.False, "Corrupt progression file should be moved out of place.");
-        }
-
-        private static void CleanupSettingsArtifacts() {
-            TryDelete(SettingsPath);
-            TryDelete(SettingsBackupPath);
-
-            if(Directory.Exists(Application.persistentDataPath)) {
-                var quarantineFiles = Directory.GetFiles(Application.persistentDataPath, "settings.corrupt.*.json");
-                foreach(var file in quarantineFiles) {
-                    TryDelete(file);
-                }
-            }
-        }
-
-        private static void CleanupProgressionArtifacts() {
-            TryDelete(ProgressionPath);
-
-            if(Directory.Exists(Application.persistentDataPath)) {
-                var quarantineFiles = Directory.GetFiles(Application.persistentDataPath, "progression.corrupt.*.json");
-                foreach(var file in quarantineFiles) {
-                    TryDelete(file);
-                }
-            }
-        }
-
-        private static void TryDelete(string path) {
-            if(File.Exists(path)) {
-                File.Delete(path);
-            }
         }
 
         private static void ClearRateLimiterCache() {
@@ -245,7 +206,7 @@ namespace Tests.Editor {
 
             var entry = bucket[key];
             var entryType = entry.GetType();
-            var windowStartField = entryType.GetField("WindowStart", BindingFlags.Public | BindingFlags.Instance);
+            var windowStartField = entryType.GetField("WindowStart", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(windowStartField, Is.Not.Null);
 
             windowStartField.SetValue(entry, Time.unscaledTime - windowSeconds - 0.1f);

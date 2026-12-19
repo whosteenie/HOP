@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 KINEMATION.
+// Copyright (c) 2026 KINEMATION.
 // All rights reserved.
 
 using System.Collections.Generic;
@@ -12,20 +12,20 @@ namespace KINEMATION.Shared.KAnimationCore.Editor.Rig
     public delegate void OnItemClicked(KRigElement selection);
     public delegate void OnSelectionChanged(KRigElement[] selectedItems);
     
-    public class RigTreeView : TreeView
+    public class RigTreeView : TreeView<int>
     {
         public OnItemClicked onItemClicked;
         
         public float singleRowHeight = 0f;
         public bool useToggle;
         
-        private List<TreeViewItem> _treeItems;
+        private List<TreeViewItem<int>> _treeItems;
         private KRigElement[] _originalItems;
         private bool[] _selectedItems;
         
-        public RigTreeView(TreeViewState state) : base(state)
+        public RigTreeView(TreeViewState<int> state) : base(state)
         {
-            _treeItems = new List<TreeViewItem>();
+            _treeItems = new List<TreeViewItem<int>>();
             Reload();
         }
 
@@ -58,7 +58,7 @@ namespace KINEMATION.Shared.KAnimationCore.Editor.Rig
             int depthOffset = useToggle ? 1 : 0;
             for (int i = 0; i < count; i++)
             {
-                _treeItems.Add(new TreeViewItem(i + 1, hierarchy[i].depth + depthOffset, hierarchy[i].name));
+                _treeItems.Add(new TreeViewItem<int>(i + 1, hierarchy[i].depth + depthOffset, hierarchy[i].name));
             }
             
             hierarchy.CopyTo(_originalItems, 0);
@@ -84,23 +84,23 @@ namespace KINEMATION.Shared.KAnimationCore.Editor.Rig
             {
                 if (string.IsNullOrEmpty(query))
                 {
-                    _treeItems.Add(new TreeViewItem(i + 1, _originalItems[i].depth + depthOffset,
+                    _treeItems.Add(new TreeViewItem<int>(i + 1, _originalItems[i].depth + depthOffset,
                         _originalItems[i].name));
                     continue;
                 }
                 
                 if (!_originalItems[i].name.ToLower().Trim().Contains(query)) continue;
                 
-                _treeItems.Add(new TreeViewItem(i + 1, depthOffset, _originalItems[i].name));
+                _treeItems.Add(new TreeViewItem<int>(i + 1, depthOffset, _originalItems[i].name));
             }
             
             Reload();
         }
 
-        protected override TreeViewItem BuildRoot()
+        protected override TreeViewItem<int> BuildRoot()
         {
             // 0 is the root ID, -1 means the root has no parent
-            var root = new TreeViewItem { id = 0, depth = -1, displayName = "Root" };
+            var root = new TreeViewItem<int> { id = 0, depth = -1, displayName = "Root" };
             
             // Utility method to setup the parent/children relationship
             SetupParentsAndChildrenFromDepths(root, _treeItems);
@@ -164,7 +164,7 @@ namespace KINEMATION.Shared.KAnimationCore.Editor.Rig
 
     public class RigTreeWidget
     {
-        public RigTreeView rigTreeView = new RigTreeView(new TreeViewState());
+        public RigTreeView rigTreeView = new RigTreeView(new TreeViewState<int>());
 
         public void Refresh(KRigElement[] hierarchy)
         {

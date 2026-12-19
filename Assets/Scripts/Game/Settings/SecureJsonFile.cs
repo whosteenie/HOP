@@ -30,12 +30,12 @@ namespace Game.Settings {
         private const string KeyFileName = "hop.savekey";
         private const string KeyPepper = "HOP_SAVE_PROTECTION_V1";
 
-        public static string Encode(string logicalPath, string plainJson) {
+        public static string Encode(string logicalPath, string plainJson, string directory = null) {
             if (plainJson == null) {
                 plainJson = string.Empty;
             }
 
-            var masterSecret = GetOrCreateMasterSecret();
+            var masterSecret = GetOrCreateMasterSecret(directory);
             var salt = CreateRandomBytes(16);
             var iv = CreateRandomBytes(16);
             var encryptionKey = DeriveEncryptionKey(masterSecret, salt, logicalPath);
@@ -56,7 +56,7 @@ namespace Game.Settings {
             return $"{Header}:{envelopeJson}";
         }
 
-        public static DecodeResult TryDecode(string logicalPath, string rawText, out string plainJson) {
+        public static DecodeResult TryDecode(string logicalPath, string rawText, out string plainJson, string directory = null) {
             plainJson = null;
             if (string.IsNullOrWhiteSpace(rawText)) {
                 return DecodeResult.InvalidOrTampered;
@@ -87,7 +87,7 @@ namespace Game.Settings {
                 var cipherBytes = Convert.FromBase64String(envelope.payload);
                 var signature = Convert.FromBase64String(envelope.sig);
 
-                var masterSecret = GetOrCreateMasterSecret();
+                var masterSecret = GetOrCreateMasterSecret(directory);
                 var encryptionKey = DeriveEncryptionKey(masterSecret, salt, logicalPath);
                 var signingKey = DeriveSigningKey(encryptionKey);
                 var expectedSignature = ComputeSignature(signingKey, envelope);
@@ -166,8 +166,8 @@ namespace Game.Settings {
             return sha.ComputeHash(Combine(encryptionKey, contextBytes));
         }
 
-        private static byte[] GetOrCreateMasterSecret() {
-            var keyPath = Path.Combine(Application.persistentDataPath, KeyFileName);
+        private static byte[] GetOrCreateMasterSecret(string directory) {
+            var keyPath = Path.Combine(directory ?? Application.persistentDataPath, KeyFileName);
             try {
                 if (File.Exists(keyPath)) {
                     var stored = File.ReadAllText(keyPath).Trim();

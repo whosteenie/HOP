@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 KINEMATION.
+// Copyright (c) 2026 KINEMATION.
 // All rights reserved.
 
 using System;
@@ -237,7 +237,7 @@ namespace KINEMATION.Shared.KAnimationCore.Editor.Tools
                 }
                 else if (File.Exists(_fullPackagePath))
                 {
-                    AssetDatabase.ImportPackage(_fullPackagePath, true);
+                    UnityEditor.AssetPackage.Package.Import(_fullPackagePath, true);
                 }
                 else
                 {

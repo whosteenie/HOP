@@ -52,6 +52,7 @@
 
 .options-main-column {
     flex-direction: column;
+    flex-shrink: 0;
     width: 66%;
     min-width: 760px;
     max-width: 1160px;
@@ -61,8 +62,9 @@
 }
 
 .options-description-panel {
+    flex-basis: 0;
     flex-grow: 1;
-    min-width: 320px;
+    min-width: 0;
     padding-left: 24px;
     padding-top: 34px;
     padding-bottom: 22px;
@@ -71,6 +73,13 @@
     border-left-width: 1px;
     border-left-color: var(--color-accent-border);
     background-color: rgba(0, 0, 0, 0);
+}
+
+.options-description-title,
+.options-description-body {
+    min-width: 0;
+    white-space: normal;
+    align-self: stretch;
 }
 
 .options-description-title {
@@ -85,7 +94,6 @@
 .options-description-body {
     font-size: 14px;
     color: var(--color-text-secondary);
-    white-space: normal;
     -unity-text-align: upper-left;
 }
 

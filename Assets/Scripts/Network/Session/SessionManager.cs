@@ -240,10 +240,20 @@ namespace Network.Session {
             DataObject.VisibilityOptions visibility, string context) =>
             await SessionMatchLobby.TrySetMatchLobbyStateAsync(this, lobbyState, visibility, context);
 
+        private CancellationTokenSource _pendingHost;
+
         private async UniTask<string> CreateDaSessionAsync(int maxPlayers, bool isPrivateMatch,
-            string contextLabel) =>
-            await SessionNetworkLifecycle.CreateDaSessionAsync(
-                this, this, this, maxPlayers, isPrivateMatch, contextLabel);
+            string contextLabel) {
+            using var pending = CancellationTokenSource.CreateLinkedTokenSource(SessionLifetimeToken);
+            _pendingHost?.Cancel();
+            _pendingHost = pending;
+            try {
+                return await SessionNetworkLifecycle.CreateDaSessionAsync(
+                    this, this, this, maxPlayers, isPrivateMatch, contextLabel, pending.Token);
+            } finally {
+                if(_pendingHost == pending) _pendingHost = null;
+            }
+        }
 
         private async UniTask<DaSessionJoinResult>
             JoinDaSessionAsync(
@@ -764,6 +774,7 @@ namespace Network.Session {
             var leaveId = _leaveSequenceId;
             _isLeaving = true;
             try {
+                _pendingHost?.Cancel();
                 await SessionSceneFlow.RunLeaveToMenuFlowAsync(this, this, leaveId, skipFadeOut);
             } finally {
                 _isLeaving = false;

@@ -112,6 +112,21 @@ namespace Tests.Editor {
             Assert.That(result.awards.Single(a => a.Result == Outcome.Win).ClientId, Is.EqualTo(1UL));
         }
 
+        [Test]
+        public void HillPodiumRewardsScoringThenKillsThenDamageWithoutChangingTeamWin() {
+            var players = new[] {
+                new Entry { ClientId = 1, TeamId = Team.TeamA, Kills = 12 },
+                new Entry { ClientId = 2, TeamId = Team.TeamB, HillPoints = 5 },
+                new Entry { ClientId = 3, TeamId = Team.TeamA, HillPoints = 4, Kills = 1, Damage = 20 },
+                new Entry { ClientId = 4, TeamId = Team.TeamA, HillPoints = 4, Kills = 1, Damage = 30 },
+                new Entry { ClientId = 5, TeamId = Team.TeamA, HillPoints = 4, Damage = 90 }
+            };
+            var result = Resolve("KOTH", players, 9, 5);
+            Assert.That(result.podium.Select(p => p.ClientId), Is.EqualTo(new ulong[] { 2, 4, 3 }));
+            Assert.That(result.awards.Single(a => a.ClientId == 2).Result, Is.EqualTo(Outcome.Loss));
+            Assert.That(Resolve("Team Deathmatch", players, 9, 5).podium[0].ClientId, Is.EqualTo(1UL));
+        }
+
         [TestCase("Hopball", 9, 5, Outcome.Win)]
         [TestCase("Hopball", 4, 7, Outcome.Loss)]
         [TestCase("Hopball", 3, 3, Outcome.Draw)]

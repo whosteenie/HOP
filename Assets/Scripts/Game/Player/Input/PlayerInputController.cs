@@ -412,7 +412,7 @@ namespace Game.Player.Input {
         }
 
         private void UpdateScoreboardVisibilityFromLateUpdate() {
-            if(!_isPauseMenuOpen && Keyboard.current.tabKey.isPressed) {
+            if(!_isPauseMenuOpen && Keyboard.current?.tabKey.isPressed == true) {
                 EventBus.Publish(new ShowScoreboardEvent());
             } else if(_isScoreboardVisible) {
                 EventBus.Publish(new HideScoreboardEvent());

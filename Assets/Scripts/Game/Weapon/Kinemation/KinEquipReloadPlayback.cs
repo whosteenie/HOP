@@ -110,6 +110,8 @@ namespace Game.Weapon.Kinemation {
 
         public void SyncActiveAmmo(int authoritativeAmmo) {
             if(!_tryCacheActiveWeapon() || _resolver.ActiveWeapon == null) return;
+            // A delayed animation refill must not overwrite a newer magazine snapshot.
+            _resolver.ActiveWeapon.CancelInvoke("ResetActiveAmmo");
             ApplyAuthoritativeAmmoToWeapon(authoritativeAmmo, false, out var clamped, out var maxAmmo);
             SyncAmmoDrivenViewmodelVisuals(clamped, maxAmmo);
         }

@@ -346,7 +346,10 @@ namespace Network.Session {
 
             CheckMatchSnapshot(ctx, snapshots, events);
             var party = _partySubscription;
+            // The host has just verified the roster. Don't compete with session creation
+            // for Lobby requests. Guests still need polling to discover the match.
             if(ctx.UgsMatchLobby == null && ctx.Phase != SessionPhase.InGame &&
+               !(ctx.Phase == SessionPhase.SynchronizingLoad && IsLocalPlayerLobbyHost(ctx.UgsPartyLobby)) &&
                IsCurrentParty(ctx, party) && party.Events != null &&
                !party.Refreshing && Time.unscaledTime >= party.NextCheck) {
                 ctx.LaunchSessionTask(RefreshPartyAsync(ctx, snapshots, party, "poll"), "PartyLobby/Refresh");

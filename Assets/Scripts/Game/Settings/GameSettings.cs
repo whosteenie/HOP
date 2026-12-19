@@ -35,7 +35,7 @@ namespace Game.Settings {
             SettingsFile.QuarantineCorrupt();
 
             data = new SettingsData();
-            MigrateFromPlayerPrefs(data);
+            new LegacySettingsMigration().Apply(data);
             ValidateAndClamp(data);
             ApplyEventBusDiagnostics(data);
             SettingsFile.Save(data);
@@ -149,7 +149,28 @@ namespace Game.Settings {
             }
         }
 
-        private static void MigrateFromPlayerPrefs(SettingsData d) {
+    }
+
+    // A supplied snapshot is authoritative. Missing keys must never fall back to live preferences.
+    public sealed class LegacySettingsMigration {
+        private readonly IReadOnlyDictionary<string, object> snapshot;
+
+        public LegacySettingsMigration(IReadOnlyDictionary<string, object> snapshot = null) {
+            this.snapshot = snapshot;
+        }
+
+        private bool HasKey(string key) => snapshot?.ContainsKey(key) ?? PlayerPrefs.HasKey(key);
+        private float GetFloat(string key, float fallback) => snapshot == null
+            ? PlayerPrefs.GetFloat(key, fallback)
+            : snapshot.TryGetValue(key, out var value) && value is float f ? f : fallback;
+        private int GetInt(string key, int fallback) => snapshot == null
+            ? PlayerPrefs.GetInt(key, fallback)
+            : snapshot.TryGetValue(key, out var value) && value is int i ? i : fallback;
+        private string GetString(string key, string fallback) => snapshot == null
+            ? PlayerPrefs.GetString(key, fallback)
+            : snapshot.TryGetValue(key, out var value) && value is string text ? text : fallback;
+
+        public void Apply(SettingsData d) {
             if(d == null) return;
 
             MigrateAudioFromPlayerPrefs(d);
@@ -161,68 +182,68 @@ namespace Game.Settings {
             MigrateKeybinds(d);
         }
 
-        private static void MigrateAudioFromPlayerPrefs(SettingsData d) {
-            if(PlayerPrefs.HasKey("MasterVolume")) d.audio.masterVolumeDb = PlayerPrefs.GetFloat("MasterVolume", d.audio.masterVolumeDb);
-            if(PlayerPrefs.HasKey("MusicVolume")) d.audio.musicVolumeDb = PlayerPrefs.GetFloat("MusicVolume", d.audio.musicVolumeDb);
-            if(PlayerPrefs.HasKey("SFXVolume")) d.audio.sfxVolumeDb = PlayerPrefs.GetFloat("SFXVolume", d.audio.sfxVolumeDb);
+        private void MigrateAudioFromPlayerPrefs(SettingsData d) {
+            if(HasKey("MasterVolume")) d.audio.masterVolumeDb = GetFloat("MasterVolume", d.audio.masterVolumeDb);
+            if(HasKey("MusicVolume")) d.audio.musicVolumeDb = GetFloat("MusicVolume", d.audio.musicVolumeDb);
+            if(HasKey("SFXVolume")) d.audio.sfxVolumeDb = GetFloat("SFXVolume", d.audio.sfxVolumeDb);
         }
 
-        private static void MigrateControls(SettingsData d) {
-            if(PlayerPrefs.HasKey("Sensitivity")) {
-                d.controls.sensitivity = PlayerPrefs.GetFloat("Sensitivity", d.controls.sensitivity);
-            } else if(PlayerPrefs.HasKey("SensitivityX")) {
-                d.controls.sensitivity = PlayerPrefs.GetFloat("SensitivityX", d.controls.sensitivity);
+        private void MigrateControls(SettingsData d) {
+            if(HasKey("Sensitivity")) {
+                d.controls.sensitivity = GetFloat("Sensitivity", d.controls.sensitivity);
+            } else if(HasKey("SensitivityX")) {
+                d.controls.sensitivity = GetFloat("SensitivityX", d.controls.sensitivity);
             }
 
-            if(PlayerPrefs.HasKey("InvertY")) d.controls.invertY = PlayerPrefs.GetInt("InvertY", d.controls.invertY ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("PlayerTrails")) d.controls.playerTrails = PlayerPrefs.GetInt("PlayerTrails", d.controls.playerTrails ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("HoldMantle")) d.controls.holdMantle = PlayerPrefs.GetInt("HoldMantle", d.controls.holdMantle ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("AutoWallRun")) d.controls.autoWallRun = PlayerPrefs.GetInt("AutoWallRun", d.controls.autoWallRun ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("GrappleIndicator")) d.controls.grappleIndicator = PlayerPrefs.GetInt("GrappleIndicator", d.controls.grappleIndicator);
-            if(PlayerPrefs.HasKey("CrosshairStyle")) d.controls.crosshairStyle = PlayerPrefs.GetInt("CrosshairStyle", d.controls.crosshairStyle);
-            if(PlayerPrefs.HasKey("CrosshairColor")) d.controls.crosshairColor = PlayerPrefs.GetInt("CrosshairColor", d.controls.crosshairColor);
+            if(HasKey("InvertY")) d.controls.invertY = GetInt("InvertY", d.controls.invertY ? 1 : 0) == 1;
+            if(HasKey("PlayerTrails")) d.controls.playerTrails = GetInt("PlayerTrails", d.controls.playerTrails ? 1 : 0) == 1;
+            if(HasKey("HoldMantle")) d.controls.holdMantle = GetInt("HoldMantle", d.controls.holdMantle ? 1 : 0) == 1;
+            if(HasKey("AutoWallRun")) d.controls.autoWallRun = GetInt("AutoWallRun", d.controls.autoWallRun ? 1 : 0) == 1;
+            if(HasKey("GrappleIndicator")) d.controls.grappleIndicator = GetInt("GrappleIndicator", d.controls.grappleIndicator);
+            if(HasKey("CrosshairStyle")) d.controls.crosshairStyle = GetInt("CrosshairStyle", d.controls.crosshairStyle);
+            if(HasKey("CrosshairColor")) d.controls.crosshairColor = GetInt("CrosshairColor", d.controls.crosshairColor);
         }
 
-        private static void MigrateVideoFromPlayerPrefs(SettingsData d) {
-            if(PlayerPrefs.HasKey("WindowMode")) d.video.windowMode = PlayerPrefs.GetInt("WindowMode", d.video.windowMode);
-            if(PlayerPrefs.HasKey("AspectRatio")) d.video.aspectRatio = PlayerPrefs.GetString("AspectRatio", d.video.aspectRatio);
-            if(PlayerPrefs.HasKey("ResolutionWidth")) d.video.resolutionWidth = PlayerPrefs.GetInt("ResolutionWidth", d.video.resolutionWidth);
-            if(PlayerPrefs.HasKey("ResolutionHeight")) d.video.resolutionHeight = PlayerPrefs.GetInt("ResolutionHeight", d.video.resolutionHeight);
-            if(PlayerPrefs.HasKey("MSAA")) d.video.msaa = PlayerPrefs.GetInt("MSAA", d.video.msaa);
-            if(PlayerPrefs.HasKey("ShadowDistance")) d.video.shadowDistance = PlayerPrefs.GetFloat("ShadowDistance", d.video.shadowDistance);
-            if(PlayerPrefs.HasKey("ShadowResolution")) d.video.shadowResolution = PlayerPrefs.GetInt("ShadowResolution", d.video.shadowResolution);
-            if(PlayerPrefs.HasKey("Bloom")) d.video.bloomEnabled = PlayerPrefs.GetInt("Bloom", d.video.bloomEnabled ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("MotionBlur")) d.video.motionBlurEnabled = PlayerPrefs.GetInt("MotionBlur", d.video.motionBlurEnabled ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("FilmGrain")) d.video.filmGrainEnabled = PlayerPrefs.GetInt("FilmGrain", d.video.filmGrainEnabled ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("Vignette")) d.video.vignetteEnabled = PlayerPrefs.GetInt("Vignette", d.video.vignetteEnabled ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("VSync")) d.video.vsync = PlayerPrefs.GetInt("VSync", d.video.vsync ? 1 : 0) == 1;
-            if(PlayerPrefs.HasKey("TargetFPS")) d.video.targetFpsIndex = PlayerPrefs.GetInt("TargetFPS", d.video.targetFpsIndex);
+        private void MigrateVideoFromPlayerPrefs(SettingsData d) {
+            if(HasKey("WindowMode")) d.video.windowMode = GetInt("WindowMode", d.video.windowMode);
+            if(HasKey("AspectRatio")) d.video.aspectRatio = GetString("AspectRatio", d.video.aspectRatio);
+            if(HasKey("ResolutionWidth")) d.video.resolutionWidth = GetInt("ResolutionWidth", d.video.resolutionWidth);
+            if(HasKey("ResolutionHeight")) d.video.resolutionHeight = GetInt("ResolutionHeight", d.video.resolutionHeight);
+            if(HasKey("MSAA")) d.video.msaa = GetInt("MSAA", d.video.msaa);
+            if(HasKey("ShadowDistance")) d.video.shadowDistance = GetFloat("ShadowDistance", d.video.shadowDistance);
+            if(HasKey("ShadowResolution")) d.video.shadowResolution = GetInt("ShadowResolution", d.video.shadowResolution);
+            if(HasKey("Bloom")) d.video.bloomEnabled = GetInt("Bloom", d.video.bloomEnabled ? 1 : 0) == 1;
+            if(HasKey("MotionBlur")) d.video.motionBlurEnabled = GetInt("MotionBlur", d.video.motionBlurEnabled ? 1 : 0) == 1;
+            if(HasKey("FilmGrain")) d.video.filmGrainEnabled = GetInt("FilmGrain", d.video.filmGrainEnabled ? 1 : 0) == 1;
+            if(HasKey("Vignette")) d.video.vignetteEnabled = GetInt("Vignette", d.video.vignetteEnabled ? 1 : 0) == 1;
+            if(HasKey("VSync")) d.video.vsync = GetInt("VSync", d.video.vsync ? 1 : 0) == 1;
+            if(HasKey("TargetFPS")) d.video.targetFpsIndex = GetInt("TargetFPS", d.video.targetFpsIndex);
         }
 
-        private static void MigratePlayerLoadoutFromPlayerPrefs(SettingsData d) {
-            if(PlayerPrefs.HasKey("PrimaryWeaponIndex")) d.player.primaryWeaponIndex = PlayerPrefs.GetInt("PrimaryWeaponIndex", d.player.primaryWeaponIndex);
-            if(PlayerPrefs.HasKey("SecondaryWeaponIndex")) d.player.secondaryWeaponIndex = PlayerPrefs.GetInt("SecondaryWeaponIndex", d.player.secondaryWeaponIndex);
-            if(PlayerPrefs.HasKey("TertiaryWeaponIndex")) d.player.tertiaryWeaponIndex = PlayerPrefs.GetInt("TertiaryWeaponIndex", d.player.tertiaryWeaponIndex);
+        private void MigratePlayerLoadoutFromPlayerPrefs(SettingsData d) {
+            if(HasKey("PrimaryWeaponIndex")) d.player.primaryWeaponIndex = GetInt("PrimaryWeaponIndex", d.player.primaryWeaponIndex);
+            if(HasKey("SecondaryWeaponIndex")) d.player.secondaryWeaponIndex = GetInt("SecondaryWeaponIndex", d.player.secondaryWeaponIndex);
+            if(HasKey("TertiaryWeaponIndex")) d.player.tertiaryWeaponIndex = GetInt("TertiaryWeaponIndex", d.player.tertiaryWeaponIndex);
         }
 
-        private static void MigrateCustomizationFromPlayerPrefs(SettingsData d) {
-            if(PlayerPrefs.HasKey("PlayerMaterialPacketIndex")) d.player.customization.materialPacketIndex = PlayerPrefs.GetInt("PlayerMaterialPacketIndex", d.player.customization.materialPacketIndex);
+        private void MigrateCustomizationFromPlayerPrefs(SettingsData d) {
+            if(HasKey("PlayerMaterialPacketIndex")) d.player.customization.materialPacketIndex = GetInt("PlayerMaterialPacketIndex", d.player.customization.materialPacketIndex);
 
             TryReadVector4FromPlayerPrefs(
                 "PlayerBaseColor",
                 d.player.customization.baseColor,
                 out d.player.customization.baseColor);
 
-            if(PlayerPrefs.HasKey("PlayerSmoothness")) d.player.customization.smoothness = PlayerPrefs.GetFloat("PlayerSmoothness", d.player.customization.smoothness);
-            if(PlayerPrefs.HasKey("PlayerMetallic")) d.player.customization.metallic = PlayerPrefs.GetFloat("PlayerMetallic", d.player.customization.metallic);
+            if(HasKey("PlayerSmoothness")) d.player.customization.smoothness = GetFloat("PlayerSmoothness", d.player.customization.smoothness);
+            if(HasKey("PlayerMetallic")) d.player.customization.metallic = GetFloat("PlayerMetallic", d.player.customization.metallic);
 
             TryReadVector4FromPlayerPrefs(
                 "PlayerSpecularColor",
                 d.player.customization.specularColor,
                 out d.player.customization.specularColor);
 
-            if(PlayerPrefs.HasKey("PlayerHeightStrength")) d.player.customization.heightStrength = PlayerPrefs.GetFloat("PlayerHeightStrength", d.player.customization.heightStrength);
-            if(PlayerPrefs.HasKey("PlayerEmissionEnabled")) d.player.customization.emissionEnabled = PlayerPrefs.GetInt("PlayerEmissionEnabled", 0) == 1;
+            if(HasKey("PlayerHeightStrength")) d.player.customization.heightStrength = GetFloat("PlayerHeightStrength", d.player.customization.heightStrength);
+            if(HasKey("PlayerEmissionEnabled")) d.player.customization.emissionEnabled = GetInt("PlayerEmissionEnabled", 0) == 1;
 
             TryReadVector4FromPlayerPrefs(
                 "PlayerEmissionColor",
@@ -230,18 +251,18 @@ namespace Game.Settings {
                 out d.player.customization.emissionColor);
         }
 
-        private static void MigrateSocialFromPlayerPrefs(SettingsData d) {
-            if(PlayerPrefs.HasKey("Social_VoiceInputMode")) d.social.voiceInputMode = PlayerPrefs.GetInt("Social_VoiceInputMode", d.social.voiceInputMode);
-            if(PlayerPrefs.HasKey("Social_VoiceVolume")) d.social.voiceVolume = PlayerPrefs.GetFloat("Social_VoiceVolume", d.social.voiceVolume);
-            if(PlayerPrefs.HasKey("Social_VoiceInputVolume")) d.social.voiceInputVolume = PlayerPrefs.GetFloat("Social_VoiceInputVolume", d.social.voiceInputVolume);
-            if(PlayerPrefs.HasKey("Social_VoiceInputDevice")) d.social.voiceInputDevice = PlayerPrefs.GetString("Social_VoiceInputDevice", d.social.voiceInputDevice);
-            if(PlayerPrefs.HasKey("Social_ProfanityFilter")) d.social.profanityFilterEnabled = PlayerPrefs.GetInt("Social_ProfanityFilter", 0) == 1;
+        private void MigrateSocialFromPlayerPrefs(SettingsData d) {
+            if(HasKey("Social_VoiceInputMode")) d.social.voiceInputMode = GetInt("Social_VoiceInputMode", d.social.voiceInputMode);
+            if(HasKey("Social_VoiceVolume")) d.social.voiceVolume = GetFloat("Social_VoiceVolume", d.social.voiceVolume);
+            if(HasKey("Social_VoiceInputVolume")) d.social.voiceInputVolume = GetFloat("Social_VoiceInputVolume", d.social.voiceInputVolume);
+            if(HasKey("Social_VoiceInputDevice")) d.social.voiceInputDevice = GetString("Social_VoiceInputDevice", d.social.voiceInputDevice);
+            if(HasKey("Social_ProfanityFilter")) d.social.profanityFilterEnabled = GetInt("Social_ProfanityFilter", 0) == 1;
 
             MigrateLegacyCsvList("Social_MutedPlayers", d.social.mutedPlayers);
             MigrateLegacyCsvList("Social_BlockedPlayers", d.social.blockedPlayers);
         }
 
-        private static void MigrateKeybinds(SettingsData d) {
+        private void MigrateKeybinds(SettingsData d) {
             if(d.keybinds.entries == null) d.keybinds.entries = new List<SettingsData.KeybindEntry>();
 
             var keybindNames = new[] {
@@ -255,39 +276,39 @@ namespace Game.Settings {
                 var key0 = $"Keybind_{name}_0";
                 var key1 = $"Keybind_{name}_1";
 
-                if(!PlayerPrefs.HasKey(key0) && !PlayerPrefs.HasKey(key1)) continue;
+                if(!HasKey(key0) && !HasKey(key1)) continue;
 
                 var e = new SettingsData.KeybindEntry {
                     name = name,
-                    binding0 = PlayerPrefs.GetString(key0, ""),
-                    binding1 = PlayerPrefs.GetString(key1, "")
+                    binding0 = GetString(key0, ""),
+                    binding1 = GetString(key1, "")
                 };
                 d.keybinds.entries.Add(e);
             }
         }
 
-        private static void TryReadVector4FromPlayerPrefs(string keyPrefix, Vector4 fallback, out Vector4 value) {
-            var hasAnyComponent = PlayerPrefs.HasKey($"{keyPrefix}R") ||
-                                  PlayerPrefs.HasKey($"{keyPrefix}G") ||
-                                  PlayerPrefs.HasKey($"{keyPrefix}B") ||
-                                  PlayerPrefs.HasKey($"{keyPrefix}A");
+        private void TryReadVector4FromPlayerPrefs(string keyPrefix, Vector4 fallback, out Vector4 value) {
+            var hasAnyComponent = HasKey($"{keyPrefix}R") ||
+                                  HasKey($"{keyPrefix}G") ||
+                                  HasKey($"{keyPrefix}B") ||
+                                  HasKey($"{keyPrefix}A");
 
             if(!hasAnyComponent) {
                 value = fallback;
                 return;
             }
 
-            var r = PlayerPrefs.GetFloat($"{keyPrefix}R", fallback.x);
-            var g = PlayerPrefs.GetFloat($"{keyPrefix}G", fallback.y);
-            var b = PlayerPrefs.GetFloat($"{keyPrefix}B", fallback.z);
-            var a = PlayerPrefs.GetFloat($"{keyPrefix}A", fallback.w);
+            var r = GetFloat($"{keyPrefix}R", fallback.x);
+            var g = GetFloat($"{keyPrefix}G", fallback.y);
+            var b = GetFloat($"{keyPrefix}B", fallback.z);
+            var a = GetFloat($"{keyPrefix}A", fallback.w);
             value = new Vector4(r, g, b, a);
         }
 
-        private static void MigrateLegacyCsvList(string key, List<string> target) {
-            if(target == null || !PlayerPrefs.HasKey(key)) return;
+        private void MigrateLegacyCsvList(string key, List<string> target) {
+            if(target == null || !HasKey(key)) return;
 
-            var csv = PlayerPrefs.GetString(key, "");
+            var csv = GetString(key, "");
             if(string.IsNullOrWhiteSpace(csv)) return;
 
             var parts = csv.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);

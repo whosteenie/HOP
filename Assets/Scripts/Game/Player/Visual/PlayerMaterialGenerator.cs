@@ -177,7 +177,7 @@ namespace Game.Player.Visual {
             if(options.FinalEmissionEnabled) {
                 material.SetColor(EmissionColorId, options.FinalEmissionColor);
                 material.EnableKeyword("_EMISSION");
-                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeIndirectEmission;
 
                 if(!material.HasProperty(EmissionIntensityId)) return;
                 var intensity = options.FinalEmissionColor.maxColorComponent;
@@ -257,7 +257,7 @@ namespace Game.Player.Visual {
                 
                 material.EnableKeyword("_EMISSION");
                 
-                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeIndirectEmission;
 
                 if(!material.HasProperty(EmissionIntensityId)) return material;
                 var intensity = request.EmissionColor.Value.maxColorComponent;

@@ -217,29 +217,17 @@ namespace KINEMATION.FPSAnimationFramework.Editor.Tools
             }
         }
 
+        [System.Serializable]
+        private sealed class CurveClipboard
+        {
+            public AnimationCurve curve;
+        }
+
         private void CopyCurveToBuffer(AnimationCurve curve)
         {
-            string output =
-                "UnityEditor.AnimationCurveWrapperJSON:{\"curve\":{\"serializedVerson\":\"2\",\"m_Curve\":[";
-
-            foreach (var key in curve.keys)
-            {
-                output += "{\"serializedVersion\":\"3\"";
-                output += $",\"time\":{key.time.ToString().Replace(",", ".")}";
-                output += $",\"value\":{key.value.ToString().Replace(",", ".")}";
-                output += $",\"inSlope\":{key.inTangent.ToString().Replace(",", ".")}";
-                output += $",\"outSlope\":{key.outTangent.ToString().Replace(",", ".")}";
-                output += $",\"tangentMode\":{key.tangentMode}";
-                output += $",\"weightedMode\":0";
-                output += $",\"inWeight\":{key.inWeight.ToString().Replace(",", ".")}";
-                output += $",\"outWeight\":{key.outWeight.ToString().Replace(",", ".")}";
-                output += "},";
-            }
-            
-            output = output.Remove(output.Length - 1);
-            output += "],\"m_PreInfinity\":2,\"m_PostInfinity\":2,\"m_RotationOrder\":4}}";
-
-            EditorGUIUtility.systemCopyBuffer = output;
+            // Let Unity serialize packed tangent flags, weights and wrap modes in its native clipboard format.
+            EditorGUIUtility.systemCopyBuffer = "UnityEditor.AnimationCurveWrapperJSON:" +
+                EditorJsonUtility.ToJson(new CurveClipboard { curve = curve });
         }
 
         private void RenderCurveProperty(string curveName, AnimationCurve curve)

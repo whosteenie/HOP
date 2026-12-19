@@ -41,7 +41,7 @@ namespace Tests.PlayMode {
             _ = CreateSessionManagerForTest("SessionManagerTest");
             var sceneFlowService = GetSceneFlowService();
             Assert.That(sceneFlowService, Is.Not.Null, "SessionManager should have a SceneFlowService.");
-            InvokeTriggerUnexpectedDisconnectFlow(sceneFlowService, "PlayModeTest");
+            InvokeTriggerDisconnectFlow(sceneFlowService, "PlayModeTest");
 
             var timeoutAt = Time.realtimeSinceStartup + 20f;
             while(Time.realtimeSinceStartup < timeoutAt) {
@@ -132,11 +132,11 @@ namespace Tests.PlayMode {
         private object GetSceneFlowService() =>
             PlayModeTestUtils.GetPrivateField<object>(_sessionManagerComponent, "_sceneFlow");
 
-        private void InvokeTriggerUnexpectedDisconnectFlow(object sceneFlowService, string source) {
+        private void InvokeTriggerDisconnectFlow(object sceneFlowService, string source) {
             var method = sceneFlowService.GetType().GetMethod(
-                "TriggerUnexpectedDisconnectFlow",
+                "TriggerDisconnectFlow",
                 BindingFlags.Public | BindingFlags.Instance);
-            Assert.That(method, Is.Not.Null, "TriggerUnexpectedDisconnectFlow(ISessionContext, ISceneFlowActions, string)");
+            Assert.That(method, Is.Not.Null, "TriggerDisconnectFlow(ISessionContext, ISceneFlowActions, string)");
             method.Invoke(sceneFlowService, new object[] { _sessionManagerComponent, _sessionManagerComponent, source });
         }
 
@@ -146,7 +146,7 @@ namespace Tests.PlayMode {
             var method = lifecycleType.GetMethod("RunOnClientStoppedLogic", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.That(method, Is.Not.Null, "RunOnClientStoppedLogic");
             var trigger = sceneFlowService != null
-                ? (Action<string>)(source => InvokeTriggerUnexpectedDisconnectFlow(sceneFlowService, source))
+                ? (Action<string>)(source => InvokeTriggerDisconnectFlow(sceneFlowService, source))
                 : _ => { };
             method.Invoke(null, new[] { sessionManager, networkManager, (Func<bool>)HasActiveSession, trigger });
             return;

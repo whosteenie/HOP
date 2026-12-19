@@ -264,6 +264,7 @@ namespace Game.Match {
             var players = ResolveActivePlayerStates().Select(p => new MatchResults.Entry {
                 ClientId = p.RepresentedClientId, Name = p.playerName.Value.ToString(),
                 TeamId = (SpawnPoint.Team)p.teamId.Value, Kills = p.kills.Value, Damage = p.damageDealt.Value,
+                HillPoints = p.hillPoints.Value,
                 TaggedMilliseconds = p.TaggedMilliseconds, Tags = p.tags.Value, AverageSpeed = p.averageVelocity.Value
             });
             var (podium, awards) = MatchResults.Resolve(mode, players, a, b);
@@ -284,7 +285,7 @@ namespace Game.Match {
             yield return new WaitForSeconds(fadeDuration + fadeBuffer);
 
             // 2) On server: compute top 3 and teleport them
-            SetupTopThreeOnServer(podium, mode == "Gun Tag");
+            SetupTopThreeOnServer(podium, mode);
 
             // 3) Switch everyone to the podium camera & fade back in
             ActivatePodiumCameraClientRpc();
@@ -300,7 +301,7 @@ namespace Game.Match {
         /// Server-side: pick top 3 players, teleport them to podium anchors,
         /// and face them toward the podium camera. Also hide non-top3 visuals.
         /// </summary>
-        private void SetupTopThreeOnServer(MatchResults.Entry[] podium, bool isTagMode) {
+        private void SetupTopThreeOnServer(MatchResults.Entry[] podium, string mode) {
             var allPlayers = ResolveActivePlayerStates().ToList();
             var topThree = podium.Select(p => MatchPlayerStateProxy.GetForPlayer(p.ClientId)).ToList();
             foreach(var player in topThree) {
@@ -341,7 +342,11 @@ namespace Game.Match {
             }
 
             string Name(int i) => i < podium.Length ? podium[i].Name : string.Empty;
-            int Score(int i) => i >= podium.Length ? 0 : isTagMode ? (int)(podium[i].TaggedMilliseconds / 1000L) : podium[i].Kills;
+            int Score(int i) => i >= podium.Length ? 0 : mode switch {
+                "Gun Tag" => (int)(podium[i].TaggedMilliseconds / 1000L),
+                "KOTH" => podium[i].HillPoints,
+                _ => podium[i].Kills
+            };
             UpdatePodiumUiClientRpc(Name(0), Score(0), Name(1), Score(1), Name(2), Score(2));
         }
 

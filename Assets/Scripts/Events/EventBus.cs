@@ -24,7 +24,7 @@ namespace Events {
             internal int Depth;
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
         private static readonly List<string> EventHistory = new();
         private static readonly Dictionary<string, float> HandlerTimings = new();
         private static bool loggingEnabled = true;
@@ -156,7 +156,7 @@ namespace Events {
             if(Subscribers[eventType].Contains(handler)) return;
             Subscribers[eventType].Add(handler);
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
             if(loggingEnabled) {
                 // Subscription validation - warn if subscribing to events that might not have publishers
                 ValidateSubscription(handler);
@@ -164,7 +164,7 @@ namespace Events {
 #endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
         /// <summary>
         /// Validates that a subscription makes sense (e.g., manager is initialized).
         /// This is a best-effort check and may not catch all cases.
@@ -226,7 +226,7 @@ namespace Events {
             var previousCorrelationContext = BeginPublishContext(gameEvent);
 
             try {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
                 // Check if logging is enabled for this specific event type
                 var shouldLog = loggingEnabled && ShouldLogEvent(eventType);
 
@@ -271,7 +271,7 @@ namespace Events {
                     var handlers = Subscribers[eventType].ToArray();
 
                     foreach(var handler in handlers) {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
                         shouldLog = loggingEnabled && ShouldLogEvent(eventType);
                         var startTime = shouldLog ? Time.realtimeSinceStartup : 0f;
 #endif
@@ -289,7 +289,7 @@ namespace Events {
                                 callerMember,
                                 callerFile,
                                 callerLine);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
                             shouldLog = loggingEnabled && ShouldLogEvent(eventType);
                             if(shouldLog) {
                                 var callerInfo = BuildCallerInfo(callerMember, callerFile, callerLine);
@@ -306,7 +306,7 @@ namespace Events {
                                 throw;
                             }
                         } finally {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
                             shouldLog = loggingEnabled && ShouldLogEvent(eventType);
                             if(shouldLog) {
                                 var duration = Time.realtimeSinceStartup - startTime;
@@ -337,13 +337,13 @@ namespace Events {
         public static void Clear() {
             Subscribers.Clear();
             currentCorrelationContext = default;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
             EventHistory.Clear();
             HandlerTimings.Clear();
 #endif
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
         /// <summary>
         /// Log all current subscriptions. Useful for debugging.
         /// </summary>
@@ -406,7 +406,7 @@ namespace Events {
         /// Get the current logging state.
         /// </summary>
         public static bool IsLoggingEnabled() {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
             return loggingEnabled;
 #else
             return false;
@@ -419,7 +419,7 @@ namespace Events {
         /// </summary>
         public static void SetLogSettings(EventBusLogSettings settings) {
             EventBusFailureDiagnostics.ApplyLogSettings(settings);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
             logSettings = settings;
 #else
             // In non-dev builds, settings are ignored but method exists to prevent compilation errors
@@ -583,7 +583,7 @@ namespace Events {
             }
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || UNITY_INCLUDE_INSTRUMENTATION
         /// <summary>
         /// Checks if a specific event type should be logged based on the log settings.
         /// </summary>

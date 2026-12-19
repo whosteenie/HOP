@@ -8,18 +8,18 @@ namespace Game.Settings {
         private const string FileName = "settings.json";
         private const string BackupFileName = "settings.bak.json";
 
-        private static string GetSettingsPath() {
-            return Path.Combine(Application.persistentDataPath, FileName);
+        private static string GetSettingsPath(string directory) {
+            return Path.Combine(directory ?? Application.persistentDataPath, FileName);
         }
 
-        private static string GetBackupPath() {
-            return Path.Combine(Application.persistentDataPath, BackupFileName);
+        private static string GetBackupPath(string directory) {
+            return Path.Combine(directory ?? Application.persistentDataPath, BackupFileName);
         }
 
-        public static bool TryLoad(out SettingsData data) {
+        public static bool TryLoad(out SettingsData data, string directory = null) {
             data = null;
 
-            var path = GetSettingsPath();
+            var path = GetSettingsPath(directory);
             if(!File.Exists(path)) {
                 return false;
             }
@@ -30,7 +30,7 @@ namespace Game.Settings {
                     return false;
                 }
 
-                var decodeResult = SecureJsonFile.TryDecode(path, raw, out var json);
+                var decodeResult = SecureJsonFile.TryDecode(path, raw, out var json, directory);
                 if(decodeResult == SecureJsonFile.DecodeResult.InvalidOrTampered) {
                     DevLog.LogWarning("[Settings] settings.json failed integrity checks or is unreadable.");
                     return false;
@@ -43,7 +43,7 @@ namespace Game.Settings {
 
                 data = loaded;
                 if(decodeResult == SecureJsonFile.DecodeResult.LegacyPlaintext) {
-                    Save(data); // One-time migration from plaintext settings.
+                    Save(data, directory); // One-time migration from plaintext settings.
                 }
                 return true;
             } catch(Exception e) {
@@ -52,11 +52,11 @@ namespace Game.Settings {
             }
         }
 
-        public static void Save(SettingsData data) {
+        public static void Save(SettingsData data, string directory = null) {
             if(data == null) return;
 
-            var path = GetSettingsPath();
-            var backupPath = GetBackupPath();
+            var path = GetSettingsPath(directory);
+            var backupPath = GetBackupPath(directory);
             var tmpPath = path + ".tmp";
 
             try {
@@ -71,7 +71,7 @@ namespace Game.Settings {
                 }
 
                 var json = JsonUtility.ToJson(data, prettyPrint: false);
-                var protectedPayload = SecureJsonFile.Encode(path, json);
+                var protectedPayload = SecureJsonFile.Encode(path, json, directory);
                 File.WriteAllText(tmpPath, protectedPayload);
 
                 if(File.Exists(path)) {
@@ -91,8 +91,8 @@ namespace Game.Settings {
             }
         }
 
-        public static void QuarantineCorrupt() {
-            var path = GetSettingsPath();
+        public static void QuarantineCorrupt(string directory = null) {
+            var path = GetSettingsPath(directory);
             if(!File.Exists(path)) return;
 
             try {

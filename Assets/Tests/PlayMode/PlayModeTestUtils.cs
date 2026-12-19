@@ -43,7 +43,7 @@ namespace Tests.PlayMode {
                 return resolved;
             }
 
-            foreach(var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+            foreach(var assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies()) {
                 resolved = assembly.GetType(typeNameOrAssemblyQualifiedName, throwOnError: false);
                 if(resolved != null) {
                     return resolved;
