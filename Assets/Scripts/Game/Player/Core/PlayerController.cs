@@ -1076,8 +1076,8 @@ namespace Game.Player.Core {
         public bool IsCrouching => netIsCrouching is { Value: true };
         public bool IsGrounded => movementController != null && movementController.IsGrounded;
 
-        public SpawnPoint.Team CurrentTeam => playerTeamManager != null && playerTeamManager.netTeam != null
-            ? playerTeamManager.netTeam.Value
+        public SpawnPoint.Team CurrentTeam => playerTeamManager != null
+            ? playerTeamManager.Team
             : SpawnPoint.Team.TeamA;
 
         #endregion

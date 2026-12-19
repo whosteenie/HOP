@@ -97,7 +97,7 @@ namespace Game.Weapon.Manager {
                 return false;
             }
 
-            if(Time.time < _root.ServerPullOutBlockedUntilTime) {
+            if(_root.NetworkManager.ServerTime.Time < (_root.ResolvePlayerState()?.PullOutUntil.Value ?? 0d)) {
                 reason = "pulling out";
                 return false;
             }
@@ -106,7 +106,7 @@ namespace Game.Weapon.Manager {
             return _root.AmmoAuthorityRef.RegisterServerShot(
                 weaponIndex,
                 shotId,
-                Time.time,
+                _root.NetworkManager.ServerTime.Time,
                 clientShotTime,
                 config != null ? config.fireRateGraceSeconds : 0f,
                 _root.GetWeaponDataByIndex,
@@ -389,7 +389,10 @@ namespace Game.Weapon.Manager {
         public void ApplyServerWeaponSwitch(int weaponIndex) {
             if(!HasWeaponAuthority) return;
             ClearServerReloadState();
-            _root.ServerPullOutBlockedUntilTime = Time.time + GetPullOutBlockDuration();
+            var player = _root.ResolvePlayerState();
+            if(player != null && player.HasAuthority) {
+                player.PullOutUntil.Value = _root.NetworkManager.ServerTime.Time + GetPullOutBlockDuration();
+            }
         }
 
         private void UpdateServerAmmo(int weaponIndex, int ammo) {

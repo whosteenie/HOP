@@ -120,7 +120,7 @@ namespace Game.Hopball {
         }
 
         // Determine if same team
-        var isTeammate = localTeamMgr.netTeam.Value == holderTeamMgr.netTeam.Value;
+        var isTeammate = localTeamMgr.Team == holderTeamMgr.Team;
         _currentColor = isTeammate ? teamColor : enemyColor;
 
         // Apply color to indicators

@@ -592,7 +592,7 @@ namespace Game.Hopball {
             if(localTeamMgr == null || holderTeamMgr == null) {
                 _playerTarget.SetTargetColor(new Color(1f, 0.392f, 0.392f)); // #FF6464 - Red (default)
             } else {
-                var isTeammate = localTeamMgr.netTeam.Value == holderTeamMgr.netTeam.Value;
+                var isTeammate = localTeamMgr.Team == holderTeamMgr.Team;
                 _playerTarget.SetTargetColor(isTeammate
                     ? new Color(0.392f, 0.588f, 1f) // #6496FF - Blue
                     : new Color(1f, 0.392f, 0.392f)); // #FF6464 - Red

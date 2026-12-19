@@ -88,7 +88,7 @@ namespace Game.Weapon.Manager {
         private bool _hasLoggedStrictStartupValidation;
 
         internal List<GameObject> FpWeaponInstancesRef { get; } = new();
-        internal WeaponAmmoAuthority AmmoAuthorityRef { get; } = new();
+        internal WeaponAmmoAuthority AmmoAuthorityRef { get; private set; }
         internal KinWeaponBindingCatalog CatalogRef { get; } = new();
         private WeaponWorldWeaponRegistry WorldWeaponRegistryRef { get; } = new();
 
@@ -111,8 +111,13 @@ namespace Game.Weapon.Manager {
                     ? state.equippedWeaponIndex.Value : CurrentWeaponIndexInternal;
             }
         }
-        internal int ServerReloadWeaponIndex { get; set; } = -1;
-        internal float ServerPullOutBlockedUntilTime { get; set; }
+        internal int ServerReloadWeaponIndex {
+            get => ResolvePlayerState()?.ReloadWeaponIndex.Value ?? -1;
+            set {
+                var state = ResolvePlayerState();
+                if(state != null && state.HasAuthority) state.ReloadWeaponIndex.Value = value;
+            }
+        }
         internal int LastApprovedWeaponIndex { get; set; } = -1;
         internal int PendingPredictedWeaponIndex { get; set; } = -1;
         internal int PendingHolsterHideSlot { get; set; } = -1;
@@ -453,6 +458,7 @@ namespace Game.Weapon.Manager {
         #region Private Root Helpers
 
         private void InitializeCoordinators() {
+            AmmoAuthorityRef ??= new WeaponAmmoAuthority(ResolvePlayerState);
             _authority ??= new WeaponAuthority(this);
             _loadout ??= new WeaponLoadout(this);
             _switch ??= new WeaponSwitch(this);
@@ -637,6 +643,12 @@ namespace Game.Weapon.Manager {
                 return;
             }
 
+            // A matching prediction already mounted this weapon. Remounting can
+            // cancel a reload that started before the approval reached this client.
+            if(IsOwner && PendingPredictedWeaponIndex == newValue && CurrentWeaponIndexInternal == newValue) {
+                _switch.ConfirmPredictedWeaponSwitchOwner(newValue);
+                return;
+            }
             LastApprovedWeaponIndex = newValue;
             PendingPredictedWeaponIndex = -1;
 

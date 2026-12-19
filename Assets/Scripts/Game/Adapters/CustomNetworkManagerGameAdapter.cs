@@ -255,7 +255,7 @@ namespace Game.Adapters {
                 // Seed the spawn snapshot before ownership passes to the remote player.
                 if(isTeamBased) {
                     var teamManager = instance.GetComponent<PlayerController>().TeamManager;
-                    teamManager.netTeam.Reset(assignedTeam);
+                    teamManager.AssignBeforeSpawn(clientId, assignedTeam);
                     _pendingTeamAssignments.Remove(clientId);
                 }
 
@@ -298,11 +298,11 @@ namespace Game.Adapters {
             var countA = 0;
             var countB = 0;
 
-            // Count existing players (TeamManager netvars)
+            // Count players with committed assignments
             foreach(var controller in PlayerController.SpawnedPlayers) {
                 if(controller == null || controller.TeamManager == null) continue;
-                if(controller.TeamManager.netTeam.Value == SpawnPoint.Team.TeamA) countA++;
-                else countB++;
+                if(controller.TeamManager.Team == SpawnPoint.Team.TeamA) countA++;
+                else if(controller.TeamManager.Team == SpawnPoint.Team.TeamB) countB++;
             }
 
             // Only unspawned members of the batch remain here.

@@ -504,7 +504,8 @@ namespace Game.Hopball {
             var teamManager = player.TeamManager;
             if(teamManager == null) return;
 
-            var team = teamManager.netTeam.Value;
+            var team = teamManager.Team;
+            if(team == SpawnPoint.Team.None) return;
 
             // Award points equal to energy depleted (1 point per 1 energy)
             var pointsToAward = Mathf.RoundToInt(energyDepleted);

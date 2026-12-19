@@ -133,6 +133,12 @@ namespace Game.Weapon.Manager {
                 return;
             }
 
+            // On the session owner the replicated change callback is synchronous.
+            // Cancel while the outgoing slot is still authoritative.
+            if(_root.IsOwner && approvedWeaponIndex != newIndex &&
+               _root.CurrentWeaponInternal != null && _root.CurrentWeaponInternal.IsReloadInProgress) {
+                _root.CurrentWeaponInternal.CancelReloadForWeaponSwitch();
+            }
             _root.ApplyServerWeaponSwitch(newIndex);
             if(_root.ReplicatedEquippedWeaponIndex.Value != newIndex) {
                 _root.ReplicatedEquippedWeaponIndex.Value = newIndex;

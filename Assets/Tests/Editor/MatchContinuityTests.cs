@@ -11,6 +11,16 @@ using NUnit.Framework;
 
 namespace Tests.Editor {
     public class MatchContinuityTests {
+        [Test]
+        public void HopballPromotionPreservesFractionalIntervalAndCatchesUpOnlyDuePoints() {
+            const double due = 102d;
+            Assert.That(Game.Hopball.HopballController.DueEnergyTicks(due, 101.9d, 10), Is.Zero);
+            Assert.That(Game.Hopball.HopballController.DueEnergyTicks(due, 102d, 10), Is.EqualTo(1));
+            Assert.That(Game.Hopball.HopballController.DueEnergyTicks(due, 104.1d, 10), Is.EqualTo(2));
+            Assert.That(Game.Hopball.HopballController.DueEnergyTicks(due, 110d, 1), Is.EqualTo(1));
+            Assert.That(Game.Hopball.HopballController.DueEnergyTicks(-1d, 110d, 1), Is.Zero);
+        }
+
 #if UNITY_EDITOR
         [Test]
         public void UnchangedIdentityResendRepairsAnObserverWithSpawnDefaults() {

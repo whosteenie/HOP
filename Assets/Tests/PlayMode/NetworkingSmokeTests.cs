@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Game.Match;
+using Game.Weapon.Core;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
@@ -157,6 +159,73 @@ namespace Tests.PlayMode {
             }
 
             Assert.That(foundOnClient, Is.True, "Client should observe host-spawned network object.");
+        }
+
+        [UnityTest]
+        public IEnumerator PlayerState_ReplicatesTeamMagazineAndReloadAcrossAuthorityReaders() {
+            SetupReplicatedPrefab();
+            _replicatedPrefab.AddComponent<MatchPlayerStateProxy>();
+            yield return StartHostAndClient();
+
+            var instance = Object.Instantiate(_replicatedPrefab);
+            var host = instance.GetComponent<MatchPlayerStateProxy>();
+            var obj = instance.GetComponent<NetworkObject>();
+            // Both peers share this process. Keep the synthetic pair out of the
+            // global player registry and inspect each peer through its own spawn table.
+            host.InitializeBeforeSpawn(ulong.MaxValue);
+            obj.Spawn();
+            Assert.That(host.TryAssignTeam(SpawnPoint.Team.TeamB), Is.True);
+            Assert.That(host.TryAssignTeam(SpawnPoint.Team.None), Is.False);
+
+            var weapon = ScriptableObject.CreateInstance<WeaponData>();
+            try {
+                var ammo = new WeaponAmmoAuthority(() => host);
+                ammo.UpdateServerAmmo(3, 4, _ => weapon, _ => 30);
+                Assert.That(ammo.RegisterServerShot(3, 9, 10, 10, 0, _ => weapon, _ => 30, out var reason),
+                    Is.True, reason);
+                Assert.That(ammo.ValidateServerHitClaim(3, 9, _ => weapon, _ => 30, out reason), Is.True, reason);
+                var replacement = new WeaponAmmoAuthority(() => host);
+                Assert.That(replacement.RegisterServerShot(3, 9, 12, 12, 0, _ => weapon, _ => 30, out reason),
+                    Is.False);
+                Assert.That(reason, Is.EqualTo("duplicate shot"));
+                Assert.That(replacement.ValidateServerHitClaim(3, 9, _ => weapon, _ => 30, out reason), Is.False);
+                Assert.That(reason, Is.EqualTo("too many hit claims for shot"));
+                host.PullOutUntil.Value = 12.5d;
+                host.ReloadWeaponIndex.Value = 3;
+                host.equippedWeaponIndex.Value = 3;
+                MatchPlayerStateProxy peer = null;
+                var until = Time.realtimeSinceStartup + 10f;
+                while(Time.realtimeSinceStartup < until) {
+                    if(_clientManager.SpawnManager.SpawnedObjects.TryGetValue(obj.NetworkObjectId, out var replica)) {
+                        peer = replica.GetComponent<MatchPlayerStateProxy>();
+                        if(peer != null && peer.ReloadWeaponIndex.Value == 3 && peer.Magazines.Count == 4 &&
+                           peer.Magazines[3].AcceptedClaimsForLastShot == 1) break;
+                    }
+                    yield return null;
+                }
+                Assert.That(peer, Is.Not.Null);
+                Assert.That(peer.TryAssignTeam(SpawnPoint.Team.TeamA), Is.False);
+                Assert.That(peer.teamId.Value, Is.EqualTo((int)SpawnPoint.Team.TeamB));
+                Assert.That(peer.equippedWeaponIndex.Value, Is.EqualTo(3));
+                Assert.That(peer.ReloadWeaponIndex.Value, Is.EqualTo(3));
+                Assert.That(peer.PullOutUntil.Value, Is.EqualTo(12.5d));
+                var freshReader = new WeaponAmmoAuthority(() => peer);
+                Assert.That(freshReader.GetServerAmmo(3, _ => weapon, _ => 30), Is.EqualTo(3));
+                Assert.That(freshReader.GetServerAmmo(0, _ => weapon, _ => 30), Is.EqualTo(30));
+                Assert.That(peer.Magazines[3].LastShotId, Is.EqualTo(9UL));
+                Assert.That(peer.Magazines[3].AcceptedClaimsForLastShot, Is.EqualTo(1));
+
+                host.ReloadWeaponIndex.Value = -1;
+                ammo.ResetAllWeaponAmmo(new[] { weapon }, _ => 30);
+                until = Time.realtimeSinceStartup + 5f;
+                while((peer.Magazines.Count > 0 || peer.ReloadWeaponIndex.Value >= 0) &&
+                      Time.realtimeSinceStartup < until) yield return null;
+                Assert.That(peer.Magazines.Count, Is.Zero);
+                Assert.That(peer.ReloadWeaponIndex.Value, Is.EqualTo(-1));
+                Assert.That(freshReader.GetServerAmmo(3, _ => weapon, _ => 30), Is.EqualTo(30));
+            } finally {
+                Object.Destroy(weapon);
+            }
         }
 
         [UnityTest]

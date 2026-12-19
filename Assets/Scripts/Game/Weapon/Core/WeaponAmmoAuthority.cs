@@ -1,23 +1,20 @@
 using System;
 using System.Collections.Generic;
+using Game.Match;
 using UnityEngine;
 
 namespace Game.Weapon.Core {
     internal sealed class WeaponAmmoAuthority {
-        private sealed class ServerWeaponState {
-            internal float LastShotReceiveTime;
-            internal float LastClientShotTime;
-            internal int ServerAmmo;
-            internal ulong LastShotId;
-            internal int AcceptedClaimsForLastShot;
-        }
-
+        // Presentation cache only. Authority always reads the replicated player state.
         private readonly Dictionary<int, int> _weaponAmmo = new();
-        private readonly Dictionary<int, ServerWeaponState> _serverWeaponStates = new();
+        private readonly Func<MatchPlayerStateProxy> _resolve;
+
+        public WeaponAmmoAuthority(Func<MatchPlayerStateProxy> resolve) {
+            _resolve = resolve;
+        }
 
         public void ClearAll() {
             _weaponAmmo.Clear();
-            _serverWeaponStates.Clear();
         }
 
         public void CacheCurrentAmmo(int weaponIndex, int currentAmmo) {
@@ -52,7 +49,8 @@ namespace Game.Weapon.Core {
 
         public void ResetAllWeaponAmmo(IReadOnlyList<WeaponData> weaponDataList, Func<WeaponData, int> resolveWeaponCapacity) {
             _weaponAmmo.Clear();
-            _serverWeaponStates.Clear();
+            var player = _resolve();
+            if(player != null && player.HasAuthority && player.Magazines.Count > 0) player.Magazines.Clear();
             if(weaponDataList == null) return;
 
             for(var i = 0; i < weaponDataList.Count; i++) {
@@ -62,16 +60,13 @@ namespace Game.Weapon.Core {
                 var magCapacity = resolveWeaponCapacity(data);
                 var clampedCapacity = Mathf.Clamp(magCapacity, 0, int.MaxValue);
                 _weaponAmmo[i] = clampedCapacity;
-                _serverWeaponStates[i] = new ServerWeaponState {
-                    ServerAmmo = clampedCapacity
-                };
             }
         }
 
         public bool RegisterServerShot(
             int weaponIndex,
             ulong shotId,
-            float now,
+            double now,
             float clientShotTime,
             float fireRateGraceSeconds,
             Func<int, WeaponData> getWeaponDataByIndex,
@@ -84,7 +79,12 @@ namespace Game.Weapon.Core {
                 return false;
             }
 
-            var state = GetOrCreateServerState(weaponIndex, getWeaponDataByIndex, resolveWeaponCapacity);
+            var player = _resolve();
+            if(player == null || !player.HasAuthority) {
+                reason = "weapon state unavailable";
+                return false;
+            }
+            var state = player.ReadMagazine(weaponIndex, resolveWeaponCapacity(data));
             if(shotId == state.LastShotId) {
                 reason = "duplicate shot";
                 return false;
@@ -108,16 +108,17 @@ namespace Game.Weapon.Core {
                 }
             }
 
-            if(state.ServerAmmo <= 0) {
+            if(state.Ammo <= 0) {
                 reason = "no ammo";
                 return false;
             }
 
-            state.ServerAmmo = Mathf.Max(0, state.ServerAmmo - 1);
+            state.Ammo = Mathf.Max(0, state.Ammo - 1);
             state.LastShotReceiveTime = now;
             state.LastClientShotTime = Mathf.Max(clientShotTime, state.LastClientShotTime);
             state.LastShotId = shotId;
             state.AcceptedClaimsForLastShot = 0;
+            player.WriteMagazine(weaponIndex, state);
             return true;
         }
 
@@ -134,7 +135,12 @@ namespace Game.Weapon.Core {
                 return false;
             }
 
-            var state = GetOrCreateServerState(weaponIndex, getWeaponDataByIndex, resolveWeaponCapacity);
+            var player = _resolve();
+            if(player == null || !player.HasAuthority) {
+                reason = "weapon state unavailable";
+                return false;
+            }
+            var state = player.ReadMagazine(weaponIndex, resolveWeaponCapacity(data));
             if(shotId < state.LastShotId) {
                 reason = "stale hit claim";
                 return false;
@@ -152,6 +158,7 @@ namespace Game.Weapon.Core {
             }
 
             state.AcceptedClaimsForLastShot++;
+            player.WriteMagazine(weaponIndex, state);
             return true;
         }
 
@@ -165,8 +172,11 @@ namespace Game.Weapon.Core {
 
             var magCapacity = resolveWeaponCapacity(data);
             var clamped = Mathf.Clamp(ammo, 0, magCapacity);
-            var state = GetOrCreateServerState(weaponIndex, getWeaponDataByIndex, resolveWeaponCapacity);
-            state.ServerAmmo = clamped;
+            var player = _resolve();
+            if(player == null || !player.HasAuthority) return;
+            var state = player.ReadMagazine(weaponIndex, magCapacity);
+            state.Ammo = clamped;
+            player.WriteMagazine(weaponIndex, state);
         }
 
         public int GetServerAmmo(
@@ -177,9 +187,8 @@ namespace Game.Weapon.Core {
             if(data == null) return 0;
 
             var magCapacity = resolveWeaponCapacity(data);
-            var state = GetOrCreateServerState(weaponIndex, getWeaponDataByIndex, resolveWeaponCapacity);
-            state.ServerAmmo = Mathf.Clamp(state.ServerAmmo, 0, Mathf.Max(0, magCapacity));
-            return state.ServerAmmo;
+            var player = _resolve();
+            return player == null ? 0 : Mathf.Clamp(player.ReadMagazine(weaponIndex, magCapacity).Ammo, 0, magCapacity);
         }
 
         public bool TryIncrementServerAmmo(
@@ -198,29 +207,22 @@ namespace Game.Weapon.Core {
             }
 
             var magCapacity = Mathf.Max(0, resolveWeaponCapacity(data));
-            var state = GetOrCreateServerState(weaponIndex, getWeaponDataByIndex, resolveWeaponCapacity);
-            if(state.ServerAmmo >= magCapacity) {
+            var player = _resolve();
+            if(player == null || !player.HasAuthority) {
+                reason = "weapon state unavailable";
+                return false;
+            }
+            var state = player.ReadMagazine(weaponIndex, magCapacity);
+            if(state.Ammo >= magCapacity) {
                 reason = "mag full";
-                ammo = state.ServerAmmo;
+                ammo = state.Ammo;
                 return false;
             }
 
-            state.ServerAmmo = Mathf.Min(state.ServerAmmo + 1, magCapacity);
-            ammo = state.ServerAmmo;
+            state.Ammo = Mathf.Min(state.Ammo + 1, magCapacity);
+            player.WriteMagazine(weaponIndex, state);
+            ammo = state.Ammo;
             return true;
-        }
-
-        private ServerWeaponState GetOrCreateServerState(
-            int weaponIndex,
-            Func<int, WeaponData> getWeaponDataByIndex,
-            Func<WeaponData, int> resolveWeaponCapacity) {
-            if(_serverWeaponStates.TryGetValue(weaponIndex, out var state)) return state;
-
-            state = new ServerWeaponState();
-            var data = getWeaponDataByIndex(weaponIndex);
-            state.ServerAmmo = data != null ? resolveWeaponCapacity(data) : 0;
-            _serverWeaponStates[weaponIndex] = state;
-            return state;
         }
     }
 }

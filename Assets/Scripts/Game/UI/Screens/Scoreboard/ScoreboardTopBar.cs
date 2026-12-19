@@ -122,7 +122,7 @@ namespace Game.UI.Screens.Scoreboard {
             var localTeamMgr = localController != null ? localController.TeamManager : null;
 
             if(localTeamMgr == null) return;
-            var localTeam = localTeamMgr.netTeam.Value;
+            var localTeam = localTeamMgr.Team;
 
             if(!MatchObjectiveScoreResolver.TryGetLocalizedTeamScores(matchSettings.selectedGameModeId, localTeam,
                    out var yourScore, out var enemyScore)) {

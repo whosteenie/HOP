@@ -17,7 +17,36 @@ namespace Game.Player.Core {
         // --------------------------------------------------------------------
         // 1. Networked team (synced once at spawn)
         // --------------------------------------------------------------------
-        public NetworkVariable<SpawnPoint.Team> netTeam = new();
+        private MatchPlayerStateProxy _state;
+        private SpawnPoint.Team _pendingTeam = SpawnPoint.Team.None;
+        public SpawnPoint.Team Team => _state != null ? (SpawnPoint.Team)_state.teamId.Value :
+            SpawnPoint.Team.None;
+
+        // Only the session owner's spawn path supplies this value. The player and
+        // its match state can spawn in either order.
+        internal void AssignBeforeSpawn(ulong clientId, SpawnPoint.Team team) {
+            _pendingTeam = team;
+            if(MatchPlayerStateProxy.TryGetForPlayer(clientId, out var state)) CommitAssignment(state);
+        }
+
+        private void CommitAssignment(MatchPlayerStateProxy state) {
+            if(state.TryAssignTeam(_pendingTeam)) _pendingTeam = SpawnPoint.Team.None;
+        }
+
+        private void BindTeam(ulong clientId, MatchPlayerStateProxy state) {
+            if(clientId != OwnerClientId || _state == state) return;
+            if(_state != null) _state.teamId.OnValueChanged -= OnTeamChanged;
+            _state = state;
+            CommitAssignment(state);
+            state.teamId.OnValueChanged += OnTeamChanged;
+            OnTeamChanged((int)SpawnPoint.Team.None, state.teamId.Value);
+        }
+
+        private void UnbindTeam(ulong clientId, MatchPlayerStateProxy state) {
+            if(_state != state) return;
+            state.teamId.OnValueChanged -= OnTeamChanged;
+            _state = null;
+        }
 
         // --------------------------------------------------------------------
         // 2. Outline colours (tweak in inspector)
@@ -53,7 +82,6 @@ namespace Game.Player.Core {
         private MaterialPropertyBlock _tagPropertyBlock; // Reusable property block for tagged players
         private PlayerTagController _tagController;
         private Camera _mainCamera; // Cached main camera reference
-        private Coroutine _pendingTeamSyncRoutine;
 
         private string _cachedGameModeId;
         private bool _cachedIsTeamBased;
@@ -73,6 +101,9 @@ namespace Game.Player.Core {
 
         public override void OnNetworkSpawn() {
             base.OnNetworkSpawn();
+            MatchPlayerStateProxy.StateRegistered += BindTeam;
+            MatchPlayerStateProxy.StateUnregistered += UnbindTeam;
+            if(MatchPlayerStateProxy.TryGetForPlayer(OwnerClientId, out var state)) BindTeam(OwnerClientId, state);
 
             // Get the correct SkinnedMeshRenderer from PlayerController (the body mesh, not FP arm)
             if(playerController == null)
@@ -104,10 +135,6 @@ namespace Game.Player.Core {
                 _tagPropertyBlock = new MaterialPropertyBlock();
             }
 
-            netTeam.OnValueChanged -= OnTeamChanged;
-            netTeam.OnValueChanged += OnTeamChanged;
-            QueueTeamStateSyncToMatch();
-
             // Delay outline update to ensure all teams are synced
             StartCoroutine(DelayedOutlineUpdate());
         }
@@ -134,71 +161,28 @@ namespace Game.Player.Core {
         }
 
         public override void OnNetworkDespawn() {
-            netTeam.OnValueChanged -= OnTeamChanged;
-            if(_pendingTeamSyncRoutine != null) {
-                StopCoroutine(_pendingTeamSyncRoutine);
-                _pendingTeamSyncRoutine = null;
-            }
+            MatchPlayerStateProxy.StateRegistered -= BindTeam;
+            MatchPlayerStateProxy.StateUnregistered -= UnbindTeam;
+            if(_state != null) UnbindTeam(OwnerClientId, _state);
+            _pendingTeam = SpawnPoint.Team.None;
+            _skinned = null;
             base.OnNetworkDespawn();
         }
 
         // --------------------------------------------------------------------
-        // Called whenever NetTeam changes (including on spawn)
+        // Called whenever the match team changes (including on spawn)
         // --------------------------------------------------------------------
-        private void OnTeamChanged(SpawnPoint.Team previous, SpawnPoint.Team current) {
-            QueueTeamStateSyncToMatch();
+        private void OnTeamChanged(int previous, int current) {
             if(IsSpawned) {
-                EventBus.Publish(new PlayerTeamChangedEvent(OwnerClientId, (int)current));
+                EventBus.Publish(new PlayerTeamChangedEvent(OwnerClientId, current));
             }
+            if(_skinned == null || _propertyBlock == null) return;
             UpdateOutlineColour();
 
             // If this is the local player's team changing, update all other players' outlines
             if(IsOwner) {
                 UpdateAllPlayerOutlines();
             }
-        }
-
-        private void QueueTeamStateSyncToMatch() {
-            if(!IsOwner) {
-                return;
-            }
-
-            if(TrySubmitTeamStateToMatch()) {
-                return;
-            }
-
-            if(_pendingTeamSyncRoutine == null && isActiveAndEnabled) {
-                _pendingTeamSyncRoutine = StartCoroutine(WaitAndSubmitTeamStateToMatch());
-            }
-        }
-
-        private IEnumerator WaitAndSubmitTeamStateToMatch() {
-            while(isActiveAndEnabled && IsSpawned) {
-                if(TrySubmitTeamStateToMatch()) {
-                    _pendingTeamSyncRoutine = null;
-                    yield break;
-                }
-
-                yield return null;
-            }
-
-            _pendingTeamSyncRoutine = null;
-        }
-
-        private bool TrySubmitTeamStateToMatch() {
-            if(!IsOwner || playerController == null || playerController.NetworkObject == null ||
-               !playerController.NetworkObject.IsSpawned) {
-                return false;
-            }
-
-            var authority = MatchPlayerStateAuthority.Instance;
-            if(authority == null || authority.NetworkObject == null || !authority.IsSpawned ||
-               !authority.NetworkObject.IsSpawned) {
-                return false;
-            }
-
-            authority.RequestTeamSyncServerRpc(playerController.NetworkObject, (int)netTeam.Value);
-            return true;
         }
 
         // --------------------------------------------------------------------
@@ -268,7 +252,7 @@ namespace Game.Player.Core {
                     if(localController != null) {
                         localTeamMgr = localController.TeamManager;
                     }
-                    if(localTeamMgr != null && netTeam.Value == localTeamMgr.netTeam.Value) {
+                    if(localTeamMgr != null && Team == localTeamMgr.Team) {
                         target = teammateOutline;
                     } else {
                         target = enemyOutline;

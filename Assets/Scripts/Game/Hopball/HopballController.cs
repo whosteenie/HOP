@@ -32,7 +32,14 @@ namespace Game.Hopball {
     // Network-synced energy (server-authoritative)
     private readonly NetworkVariable<float> _networkEnergy = new(value: MaxEnergy);
 
-    private float _nextDrainAt = -1f;
+    // The next point is due on the same server timeline after a promotion.
+    private readonly NetworkVariable<double> _nextDrainAt = new(-1d);
+    private const double DrainInterval = 2d;
+
+    public static int DueEnergyTicks(double deadline, double now, int remaining) {
+        if(deadline < 0d || now < deadline || remaining <= 0) return 0;
+        return (int)Math.Min(remaining, 1d + Math.Floor((now - deadline) / DrainInterval));
+    }
 
     [Header("World Model Components (on this prefab)")]
     [SerializeField] private MeshRenderer meshRenderer;
@@ -182,7 +189,6 @@ namespace Game.Hopball {
         NetworkAuthority.TryConfigureSessionOwnerObject(this);
         // Only a loose ball should resume simulation on the new authority.
         hopballRigidbody.isKinematic = !IsDropped;
-        _nextDrainAt = -1f;
     }
 
     private void OnPostMatchBlackoutReady(PostMatchBlackoutReadyEvent _) {
@@ -204,25 +210,13 @@ namespace Game.Hopball {
     private void Update() {
         if(!IsSpawned) return;
 
-        switch(HasHopballAuthority) {
-            // Server handles energy drain (only while equipped, unless dissolving)
-            // If dissolving, continue draining even if dropped to complete the dissolve
-            case true when IsEquipped || IsDissolving: {
-                if(_nextDrainAt < 0f) {
-                    _nextDrainAt = Time.time + 2f;
-                }
-
-                while(Time.time >= _nextDrainAt) {
-                    var newEnergy = Mathf.Max(0f, _networkEnergy.Value - 1f);
-                    _networkEnergy.Value = newEnergy;
-                    _nextDrainAt += 2f;
-                }
-
-                break;
+        if(HasHopballAuthority && HasAuthority && IsEquipped) {
+            var due = DueEnergyTicks(_nextDrainAt.Value, NetworkManager.ServerTime.Time,
+                Mathf.CeilToInt(_networkEnergy.Value));
+            if(due > 0) {
+                _nextDrainAt.Value += due * DrainInterval;
+                _networkEnergy.Value = Mathf.Max(0f, _networkEnergy.Value - due);
             }
-            case true:
-                _nextDrainAt = -1f;
-                break;
         }
 
         // Update effects on all clients every frame (for visual syncing)
@@ -292,6 +286,7 @@ namespace Game.Hopball {
 
     public void Equip(PlayerController controller) {
         if(!EnsureServerAuthority(nameof(Equip)) || controller == null) return;
+        _nextDrainAt.Value = NetworkManager.ServerTime.Time + DrainInterval;
         _state.Value = new BallState { Phase = BallPhase.Held, Holder = controller.OwnerClientId };
         EventBus.Publish(new HopballPickedUpEvent(controller.OwnerClientId));
         FlowLog.Emit(FlowEventIds.HopballHoldStateChanged,
@@ -345,7 +340,6 @@ namespace Game.Hopball {
     }
 
     private void ApplyPresentation(BallState state) {
-        _nextDrainAt = -1f;
         target.enabled = IsDropped && !IsDissolving;
         if(IsEquipped || IsAwaitingRespawn) {
             hopballRigidbody.isKinematic = true;

@@ -117,7 +117,7 @@ namespace Game.UI.Screens.Scoreboard {
             var localTeamMgr = localController != null ? localController.TeamManager : null;
 
             if(localTeamMgr == null) return false;
-            var localTeam = localTeamMgr.netTeam.Value;
+            var localTeam = localTeamMgr.Team;
 
             var enemyPlayers = new List<PlayerController>();
             var yourTeamPlayers = new List<PlayerController>();
@@ -125,7 +125,7 @@ namespace Game.UI.Screens.Scoreboard {
                 if(player == null || !player.IsSpawned) continue;
                 var tm = player.TeamManager;
                 if(tm == null) continue;
-                if(tm.netTeam.Value == localTeam) yourTeamPlayers.Add(player);
+                if(tm.Team == localTeam) yourTeamPlayers.Add(player);
                 else enemyPlayers.Add(player);
             }
 

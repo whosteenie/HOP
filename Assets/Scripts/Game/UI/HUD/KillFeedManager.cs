@@ -307,7 +307,7 @@ namespace Game.UI.HUD {
             }
             if(localTeamMgr == null) return Color.white;
 
-            var localTeam = localTeamMgr.netTeam.Value;
+            var localTeam = localTeamMgr.Team;
 
             // Find the player by client ID
             if(!NetworkManager.Singleton.ConnectedClients.TryGetValue(clientId, out var client)) {
@@ -324,7 +324,7 @@ namespace Game.UI.HUD {
             }
             if(playerTeamMgr == null) return Color.white;
 
-            var playerTeam = playerTeamMgr.netTeam.Value;
+            var playerTeam = playerTeamMgr.Team;
 
             // Determine if this player is teammate or enemy
             var isTeammate = playerTeam == localTeam;

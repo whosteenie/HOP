@@ -4,7 +4,23 @@ using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Tests.PlayMode")]
+
 namespace Game.Match {
+    internal struct MagazineState : INetworkSerializeByMemcpy, IEquatable<MagazineState> {
+        internal ulong LastShotId;
+        internal double LastShotReceiveTime;
+        internal float LastClientShotTime;
+        internal int Ammo;
+        internal int AcceptedClaimsForLastShot;
+        internal bool Initialized;
+
+        public bool Equals(MagazineState other) =>
+            Initialized == other.Initialized && Ammo == other.Ammo && LastShotId == other.LastShotId &&
+            LastShotReceiveTime.Equals(other.LastShotReceiveTime) && LastClientShotTime.Equals(other.LastClientShotTime) &&
+            AcceptedClaimsForLastShot == other.AcceptedClaimsForLastShot;
+    }
+
     // Replicate transitions, not ticks. Server timestamps also survive a session owner change.
     public struct TagClock : INetworkSerializeByMemcpy {
         private long _bankedMs;
@@ -24,6 +40,28 @@ namespace Game.Match {
 
     [DisallowMultipleComponent]
     public class MatchPlayerStateProxy : NetworkBehaviour {
+        // Indexed by the same weapon catalog as equippedWeaponIndex. Unused slots
+        // have no entry yet and start with a full magazine.
+        internal NetworkList<MagazineState> Magazines;
+        internal readonly NetworkVariable<int> ReloadWeaponIndex = new(-1);
+        internal readonly NetworkVariable<double> PullOutUntil = new();
+
+        private void Awake() {
+            Magazines = new NetworkList<MagazineState>();
+        }
+
+        internal MagazineState ReadMagazine(int index, int capacity) {
+            if(index >= 0 && index < Magazines.Count && Magazines[index].Initialized) return Magazines[index];
+            return new MagazineState { Initialized = true, Ammo = capacity };
+        }
+
+        internal void WriteMagazine(int index, MagazineState value) {
+            if(index < 0 || !HasAuthority || !Magazines.CanClientWrite(NetworkManager.LocalClientId)) return;
+            for(var i = Magazines.Count; i < index; i++) Magazines.Add(default);
+            if(Magazines.Count == index) Magazines.Add(value);
+            else if(!Magazines[index].Equals(value)) Magazines[index] = value;
+        }
+
         public static event Action<ulong, MatchPlayerStateProxy> StateRegistered;
         public static event Action<ulong, MatchPlayerStateProxy> StateUnregistered;
 
@@ -97,6 +135,12 @@ namespace Game.Match {
         public NetworkVariable<bool> isTagged = new();
         public NetworkVariable<int> teamId = new((int)SpawnPoint.Team.None);
 
+        internal bool TryAssignTeam(SpawnPoint.Team team) {
+            if(!HasAuthority || team is not (SpawnPoint.Team.TeamA or SpawnPoint.Team.TeamB)) return false;
+            teamId.Value = (int)team;
+            return true;
+        }
+
         private bool _sessionOwnerCallbacksRegistered;
         private int _spawnGeneration;
         private bool _identityRefreshPending;
@@ -145,6 +189,8 @@ namespace Game.Match {
             assists.Reset(0);
             damageDealt.Reset(0f);
             equippedWeaponIndex.Reset(-1);
+            ReloadWeaponIndex.Reset(-1);
+            PullOutUntil.Reset(0d);
             steamId.Reset(0);
             ugsId.Reset(default);
             playerName.Reset("Player");
