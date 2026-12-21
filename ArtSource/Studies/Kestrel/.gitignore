@@ -1,0 +1,22 @@
+# Local snapshots and inspection renders. Keep the review sets below.
+History/
+/Overhaul/**/Before*/
+*.blend[0-9]*
+/CableStudy/*.png
+/Field/*.png
+/HydraulicLines/*.png
+/Overhaul/**/*.png
+!/Overhaul/Kestrel.png
+!/Overhaul/Rear.png
+!/Overhaul/SpoolSeat0.png
+!/Overhaul/PackSealUnder.png
+!/Overhaul/CompactMountStudy/MainArm.png
+!/Overhaul/CompactMountStudy/MainRear.png
+!/Overhaul/CompactMountStudy/MainLeg.png
+!/Overhaul/CompactMountStudy/MainWaist.png
+!/Overhaul/CompactMountStudy/CompactArm.png
+!/Overhaul/CompactMountStudy/CompactRear.png
+!/Overhaul/CompactMountStudy/CompactLeg.png
+!/Overhaul/CompactMountStudy/CompactWaist.png
+!/Overhaul/Showcase/*.png
+!/Overhaul/SealStudy/*Seal.png

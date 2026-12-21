@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Armor study</title>
+<style>
+body{margin:0;background:#10171e;color:#ecf5fa;font:16px system-ui}
+main{margin:3vh auto;width:min(94vw,76vh,1100px)}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{letter-spacing:.12em;font-size:.85rem;margin-bottom:18px}
+button{font:inherit;background:#23303b;color:inherit;border:0;padding:9px 0;flex:1;cursor:pointer;border-radius:5px}
+button[aria-pressed=true]{background:#c2f1f9;color:#13202b}
+figure{position:relative;aspect-ratio:1;margin:12px 0;--cut:50%}
+img{width:100%;position:absolute;inset:0}
+#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+figure:after{content:"";position:absolute;left:var(--cut);height:100%;width:2px;background:white;pointer-events:none}
+input{width:100%;margin:0;accent-color:#a7edff;cursor:ew-resize}
+footer{font-size:.9rem;color:#bbcedb}
+</style>
+<main>
+<header><strong>KESTREL</strong> ARMOR STUDY</header>
+<nav aria-label="Plate">
+<button data-part="HelmetSeal">Skull</button>
+<button data-part="PadSeal">Shoulder</button>
+<button data-part="PackSeal">Backpack</button>
+</nav>
+<figure><img id="after" alt="Raised plate and gasket"><img id="before" alt="Original plate"></figure>
+<input type="range" min="0" max="100" value="50" aria-label="Original image coverage">
+<footer><span>Original</span><span>Raised plate + gasket</span></footer>
+</main>
+<script>
+const buttons = document.querySelectorAll('button')
+for (const button of buttons) button.onclick = () => {
+  for (const item of buttons) item.setAttribute('aria-pressed', item === button)
+  document.querySelector('#before').src = 'Before' + button.dataset.part + '.png'
+  document.querySelector('#after').src = button.dataset.part + '.png'
+}
+buttons[0].click()
+document.querySelector('input').oninput = event => {
+  document.querySelector('figure').style.setProperty('--cut', event.target.value + '%')
+}
+</script>
+</html>
