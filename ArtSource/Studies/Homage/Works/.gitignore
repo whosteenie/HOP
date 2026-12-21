@@ -1,0 +1,17 @@
+# Keep the gallery and review references. Other renders stay local.
+/*.png
+!/Airborne.png
+!/Approach.png
+!/Basin.png
+!/Courtyard.png
+!/Divide.png
+!/Feeder.png
+!/Mesa.png
+!/Ramps.png
+!/Semi.png
+!/Shutters.png
+!/Through.png
+!/Tracks.png
+!/Transfer.png
+!/Vents.png
+!/WestRamp.png

@@ -1,0 +1,189 @@
+path,unity_id,type,tag,layer,active,trigger,x,y,z,width,depth,height
+RENDERING/CloudLayerVolume,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1517260448-0,BoxCollider,Untagged,Default,True,True,-609.0381,-500.8126,394.6001,5000.0,5000.0,5000.0
+Terrain,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-727320525-0,TerrainCollider,Untagged,World,True,False,0.1,53.6,2.7548,212.0,142.0,16.8659
+Terrain/Silos/sl1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-634907232-0,MeshCollider,Untagged,World,True,False,-40.4772,6.9299,3.8083,7.0,7.0,7.7166
+Terrain/Silos/sl1/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1380585188-0,MeshCollider,Untagged,World,True,False,-40.43,6.87,14.1461,5.0,5.0,12.8522
+Terrain/Silos/sl1 (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2046058196-0,MeshCollider,Untagged,World,True,False,-86.7772,14.6499,3.3083,7.0,7.0,7.7166
+Terrain/Silos/sl1 (1)/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1008498418-0,MeshCollider,Untagged,World,True,False,-86.73,14.59,13.6461,5.0,5.0,12.8522
+Terrain/Silos/sl2,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1389762775-0,MeshCollider,Untagged,World,True,False,-42.0772,82.5299,3.8083,7.0,7.0,7.7166
+Terrain/Silos/sl2/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1756508200-0,MeshCollider,Untagged,World,True,False,-42.03,82.47,14.1461,5.0,5.0,12.8522
+Terrain/Silos/sl3,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1583630309-0,MeshCollider,Untagged,World,True,False,-21.2804,26.9382,3.8083,9.5622,9.5622,7.7166
+Terrain/Silos/sl3/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2039930800-0,MeshCollider,Untagged,World,True,False,-21.2695,26.8627,14.1461,4.9893,4.9893,12.8522
+Terrain/Silos/sl4,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-972835193-0,MeshCollider,Untagged,World,True,False,43.1328,13.3999,3.8083,7.0001,7.0,7.7166
+Terrain/Silos/sl4/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-625062228-0,MeshCollider,Untagged,World,True,False,43.18,13.34,14.1461,5.0,5.0,12.8522
+Terrain/Silos/sl4 (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-50424218-0,MeshCollider,Untagged,World,True,False,84.2416,66.3676,-0.8717,9.5123,9.5123,7.7166
+Terrain/Silos/sl4 (1)/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-616391271-0,MeshCollider,Untagged,World,True,False,84.3118,66.338,9.4661,4.9823,4.9823,12.8522
+Terrain/Silos/sl4 (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1737845874-0,MeshCollider,Untagged,World,True,False,48.5215,102.0892,3.8083,9.6941,9.6941,7.7166
+Terrain/Silos/sl4 (2)/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1011593811-0,MeshCollider,Untagged,World,True,False,48.5281,102.0133,14.1461,4.9999,4.9999,12.8522
+Terrain/Silos/sl5,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1237208770-0,MeshCollider,Untagged,World,True,False,49.4695,75.228,1.6283,9.2933,16.5962,7.7166
+Terrain/Silos/sl5/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-298323836-0,MeshCollider,Untagged,World,True,False,49.28,71.04,11.9661,7.0,7.0,12.8522
+Terrain/Silos/sl5/Cylinder (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-36825291-0,MeshCollider,Untagged,World,True,False,49.28,79.67,11.9661,7.0,7.0,12.8522
+Terrain/Ramps/r1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1729303240-0,MeshCollider,Untagged,World,True,False,50.2877,36.1603,2.3794,42.4435,24.5819,7.9869
+Terrain/Ramps/r2,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1131727183-0,MeshCollider,Untagged,World,True,False,-60.931,34.5435,5.7813,36.5999,24.4407,12.6428
+Terrain/Buildings/b1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1574142223-0,MeshCollider,Untagged,World,True,False,4.6299,-2.8228,5.0934,21.2598,13.6457,10.2868
+Terrain/Buildings/b2,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1904977950-0,MeshCollider,Untagged,World,True,False,-4.6785,59.3559,9.8238,45.0208,37.5118,20.7076
+Terrain/Buildings/b2/Cylinder,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1642153608-0,MeshCollider,Untagged,World,True,False,-18.15,62.4,30.6781,12.0,12.0,21.1163
+Terrain/Buildings/b2/Cylinder (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2096957403-0,MeshCollider,Untagged,World,True,False,6.98,50.54,33.9832,12.0,12.0,27.7265
+Terrain/Buildings/b3,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-532784312-0,MeshCollider,Untagged,World,True,False,-0.3161,106.8035,6.3133,38.259,20.2983,13.1666
+Terrain/Buildings/b3/MJP H (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-12436702,MeshCollider,MegaPad,Default,True,False,14.3661,101.4853,12.8966,6.0,6.0,0.0827
+Terrain/Jumppads/JP H,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-752337540,MeshCollider,JumpPad,Default,True,False,-27.842,108.334,-0.31,3.0,3.0,0.0827
+Terrain/Jumppads/MJP H,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-41087536,MeshCollider,MegaPad,Default,True,False,8.5,71.34,0.0,6.0,6.0,0.0827
+Terrain/Jumppads/JP H (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-786447782,MeshCollider,JumpPad,Default,True,False,-9.2,83.0399,0.57,3.0,3.0,0.0827
+Terrain/Jumppads/MJP H (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1939767961,MeshCollider,MegaPad,Default,True,False,33.365,28.113,6.3729,6.0,6.0,0.0827
+Terrain/Jumppads/JP H (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-51749841,MeshCollider,JumpPad,Default,True,False,-10.888,-5.639,-0.285,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1411322926,MeshCollider,JumpPad,Default,True,False,-54.5926,-0.7011,0.0,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1924526798,MeshCollider,JumpPad,Default,True,False,-90.2601,29.2348,0.0,3.0,3.0,0.0827
+Terrain/Jumppads/MJP H (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-917035632,MeshCollider,MegaPad,Default,True,False,-52.9272,59.2597,2.33,6.0,6.0,0.0827
+Terrain/Jumppads/MJP H (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1063063564,MeshCollider,MegaPad,Default,True,False,-63.08,80.7888,-0.41,6.0,6.0,0.0827
+Terrain/Jumppads/JP H (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1974101186,MeshCollider,JumpPad,Default,True,False,-67.576,63.392,-0.011,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1281427212,MeshCollider,JumpPad,Default,True,False,-87.8052,76.9123,-0.016,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (7),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-628457766,MeshCollider,JumpPad,Default,True,False,-8.9652,75.5916,20.18,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (8),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1266689980,MeshCollider,JumpPad,Default,True,False,-25.3128,42.5473,20.19,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (9),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-464799962,MeshCollider,JumpPad,Default,True,False,-4.0031,1.9487,10.2368,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (10),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1480992635,MeshCollider,JumpPad,Default,True,False,15.3766,42.901,20.179,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (11),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-1444993160,MeshCollider,JumpPad,Default,True,False,43.8437,2.8062,0.0,3.0,3.0,0.0827
+Terrain/Jumppads/JP H (12),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4436500743090151008-916370940,MeshCollider,JumpPad,Default,True,False,53.657,-3.817,-0.25,3.0,3.0,0.0827
+Terrain/BoundsMarker,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-135334117-0,MeshCollider,Untagged,Default,False,False,0.1826,53.8792,-0.99,202.9623,130.8828,2.0
+Terrain/Connex/cx1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-611269149-0,MeshCollider,Untagged,World,True,False,-1.7243,17.95,2.35,27.1627,4.9498,4.9498
+Terrain/Connex/cx1/doorpivot/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1164253828-0,MeshCollider,Untagged,World,True,False,11.54,21.6102,2.4086,0.6465,2.4351,4.814
+Terrain/Connex/cx1/doorpivot/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1119634745-0,MeshCollider,Untagged,World,True,False,12.7432,16.3309,2.409,1.9804,1.7139,4.8139
+Terrain/Connex/cx1/doorpivot (1)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2082332747-0,MeshCollider,Untagged,World,True,False,-16.0318,14.6353,2.402,1.7429,1.9561,4.8139
+Terrain/Connex/cx1/doorpivot (2)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1832043734-0,MeshCollider,Untagged,World,True,False,-14.1244,20.7521,2.402,2.3623,0.9917,4.8139
+Terrain/Connex/cx1 (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1735300272-0,MeshCollider,Untagged,World,True,False,15.8079,74.6893,2.35,25.5599,18.7852,4.9498
+Terrain/Connex/cx1 (1)/doorpivot/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2080372052-0,MeshCollider,Untagged,World,True,False,28.9583,70.639,2.4086,1.0512,2.3437,4.814
+Terrain/Connex/cx1 (1)/doorpivot/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1344000839-0,MeshCollider,Untagged,World,True,False,27.1325,65.5415,2.409,2.4494,0.4996,4.8139
+Terrain/Connex/cx1 (1)/doorpivot (1)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-915784241-0,MeshCollider,Untagged,World,True,False,1.964,79.5923,2.4019,2.3989,0.8513,4.8139
+Terrain/Connex/cx1 (1)/doorpivot (2)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-552316-0,MeshCollider,Untagged,World,True,False,6.8626,83.7224,2.4019,2.4261,0.7094,4.8139
+Terrain/Cars/Car,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-1579204706,MeshCollider,Untagged,World,True,False,-22.1764,-3.0459,1.463,6.0222,4.7166,2.2757
+Terrain/Cars/Car/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-1579204706,MeshCollider,Untagged,World,True,False,-23.767,-2.3612,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-1579204706,MeshCollider,Untagged,World,True,False,-22.6632,-4.723,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-1579204706,MeshCollider,Untagged,World,True,False,-21.5854,-1.3417,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-1579204706,MeshCollider,Untagged,World,True,False,-20.4816,-3.7035,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-1600206175,MeshCollider,Untagged,World,True,False,89.5616,24.0554,1.3442,5.883,5.5089,4.049
+Terrain/Cars/Car (2)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-1600206175,MeshCollider,Untagged,World,True,False,87.8534,24.1019,2.3099,1.0569,1.3132,1.3255
+Terrain/Cars/Car (2)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-1600206175,MeshCollider,Untagged,World,True,False,89.4908,25.9252,1.4206,1.0569,1.3132,1.3255
+Terrain/Cars/Car (2)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-1600206175,MeshCollider,Untagged,World,True,False,89.7272,22.7425,2.9728,1.0569,1.3132,1.3255
+Terrain/Cars/Car (2)/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-1600206175,MeshCollider,Untagged,World,True,False,91.3646,24.5659,2.0836,1.0569,1.3132,1.3255
+Terrain/Cars/Truck (1)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1423770865421267273-1970447762,MeshCollider,Untagged,World,True,False,-56.3193,13.141,1.7753,4.1833,4.2046,2.5803
+Terrain/Cars/Truck (1)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4186545995111748481-1970447762,MeshCollider,Untagged,World,True,False,-57.2727,14.0975,0.5591,1.268,1.3121,1.1461
+Terrain/Cars/Truck (1)/Cube (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2991280508657782372-1970447762,MeshCollider,Untagged,World,True,False,-55.2912,12.3659,0.5591,1.268,1.3121,1.1461
+Terrain/Cars/Truck (1)/Cube (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-9178309186618765945-1970447762,MeshCollider,Untagged,World,True,False,-54.5169,17.2511,0.5591,1.268,1.3121,1.1461
+Terrain/Cars/Truck (1)/Cube (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-76676132381339427-1970447762,MeshCollider,Untagged,World,True,False,-52.5354,15.5194,0.5591,1.268,1.3121,1.1461
+Terrain/Cars/Truck (1)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3890759775596054753-1970447762,MeshCollider,Untagged,World,True,False,-54.3017,15.5008,2.6012,5.7502,5.8813,3.342
+Terrain/Cars/Truck/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1423770865421267273-1091905634,MeshCollider,Untagged,World,True,False,31.4312,2.0035,0.9961,4.2424,4.197,2.7952
+Terrain/Cars/Truck/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4186545995111748481-1091905634,MeshCollider,Untagged,World,True,False,32.3749,2.9649,-0.1906,1.3912,1.3009,1.2457
+Terrain/Cars/Truck/Cube (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2991280508657782372-1091905634,MeshCollider,Untagged,World,True,False,30.7867,0.8668,-0.1594,1.3912,1.3009,1.2457
+Terrain/Cars/Truck/Cube (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-9178309186618765945-1091905634,MeshCollider,Untagged,World,True,False,35.7049,0.4493,0.1586,1.3912,1.3009,1.2457
+Terrain/Cars/Truck/Cube (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-76676132381339427-1091905634,MeshCollider,Untagged,World,True,False,34.1168,-1.6488,0.1897,1.3912,1.3009,1.2457
+Terrain/Cars/Truck/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3890759775596054753-1091905634,MeshCollider,Untagged,World,True,False,33.8555,0.2303,2.1109,6.0955,5.8256,3.7719
+Terrain/Cars/Car,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-1006061295,MeshCollider,Untagged,World,True,False,-58.7199,96.2404,1.3303,5.936,5.6297,2.6637
+Terrain/Cars/Car/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-1006061295,MeshCollider,Untagged,World,True,False,-60.3645,96.5345,0.1705,1.136,1.0633,1.116
+Terrain/Cars/Car/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-1006061295,MeshCollider,Untagged,World,True,False,-58.6676,94.5553,0.1705,1.136,1.0633,1.116
+Terrain/Cars/Car/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-1006061295,MeshCollider,Untagged,World,True,False,-58.5505,98.0898,0.4683,1.136,1.0633,1.116
+Terrain/Cars/Car/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-1006061295,MeshCollider,Untagged,World,True,False,-56.8536,96.1107,0.4683,1.136,1.0633,1.116
+Terrain/Cars/Truck (2)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1423770865421267273-369592260,MeshCollider,Untagged,World,True,False,67.0429,79.9735,-1.0955,4.4138,4.4579,2.8366
+Terrain/Cars/Truck (2)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4186545995111748481-369592260,MeshCollider,Untagged,World,True,False,67.9549,80.9706,-2.4435,1.4782,1.5383,1.4574
+Terrain/Cars/Truck (2)/Cube (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2991280508657782372-369592260,MeshCollider,Untagged,World,True,False,65.9868,79.2238,-2.4309,1.4782,1.5383,1.4574
+Terrain/Cars/Truck (2)/Cube (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-9178309186618765945-369592260,MeshCollider,Untagged,World,True,False,70.5821,78.0009,-3.7918,1.4782,1.5383,1.4574
+Terrain/Cars/Truck (2)/Cube (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-76676132381339427-369592260,MeshCollider,Untagged,World,True,False,68.614,76.254,-3.7792,1.4782,1.5383,1.4574
+Terrain/Cars/Truck (2)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3890759775596054753-369592260,MeshCollider,Untagged,World,True,False,69.305,77.4773,-1.4735,6.3104,6.4846,4.7297
+Terrain/Cars/Semi,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-736359940,MeshCollider,Untagged,World,True,False,65.4847,8.8472,1.4254,11.3909,16.8586,8.3775
+Terrain/Cars/Semi,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-736359940,BoxCollider,Untagged,World,True,False,65.4208,8.8114,-0.3884,11.3348,16.2528,4.6864
+Terrain/Cars/Semi/Cube (16),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8846706932602609569-736359940,MeshCollider,Untagged,World,True,False,68.4919,11.1195,-1.5677,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (28),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6269070681405439585-736359940,MeshCollider,Untagged,Default,True,False,65.3143,12.706,-0.9625,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (30),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5217095567763629758-736359940,MeshCollider,Untagged,Default,True,False,64.5023,11.1048,-0.8079,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (33),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8157055581171655505-736359940,MeshCollider,Untagged,Default,True,False,65.0679,10.8075,-0.9156,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (31),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4627857139638134672-736359940,MeshCollider,Untagged,Default,True,False,61.5439,5.2713,-0.2445,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (34),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6351096491857833485-736359940,MeshCollider,Untagged,Default,True,False,62.1096,4.974,-0.3522,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (32),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3352354461021081948-736359940,MeshCollider,Untagged,Default,True,False,60.6833,3.5741,-0.0806,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (35),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5697765653254604004-736359940,MeshCollider,Untagged,Default,True,False,61.2489,3.2768,-0.1883,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (29),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8624732984809446007-736359940,MeshCollider,Untagged,Default,True,False,65.88,12.4088,-1.0702,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (25),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-861866239409618088-736359940,MeshCollider,Untagged,Default,True,False,67.9524,11.403,-1.4649,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (17),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-692535146227708764-736359940,MeshCollider,Untagged,Default,True,False,67.6799,9.5183,-1.413,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (24),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-370060759612489020-736359940,MeshCollider,Untagged,Default,True,False,67.1404,9.8018,-1.3103,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (18),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7841870680471262484-736359940,MeshCollider,Untagged,Default,True,False,64.7215,3.6848,-0.8496,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (26),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6076817858285122624-736359940,MeshCollider,Untagged,Default,True,False,64.1821,3.9682,-0.7469,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (19),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-49207483091611679-736359940,MeshCollider,Untagged,Default,True,False,63.8608,1.9876,-0.6857,1.4861,1.7006,1.7392
+Terrain/Cars/Semi/Cube (27),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2724155831845265223-736359940,MeshCollider,Untagged,Default,True,False,63.3214,2.2711,-0.583,1.4861,1.7006,1.7392
+Terrain/Cars/Semi,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-2106646786,MeshCollider,Untagged,World,True,False,-85.9332,88.1658,3.1875,17.135,10.3431,6.3698
+Terrain/Cars/Semi,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-2106646786,BoxCollider,Untagged,World,True,False,-85.9671,88.1772,1.36,16.5335,9.847,2.67
+Terrain/Cars/Semi/Cube (16),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8846706932602609569-2106646786,MeshCollider,Untagged,World,True,False,-83.3748,85.1625,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (28),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6269070681405439585-2106646786,MeshCollider,Untagged,Default,True,False,-82.0883,88.5277,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (30),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5217095567763629758-2106646786,MeshCollider,Untagged,Default,True,False,-83.7579,89.2057,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (33),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8157055581171655505-2106646786,MeshCollider,Untagged,Default,True,False,-84.0017,88.6053,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (31),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4627857139638134672-2106646786,MeshCollider,Untagged,Default,True,False,-89.8407,91.6755,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (34),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6351096491857833485-2106646786,MeshCollider,Untagged,Default,True,False,-90.0844,91.0751,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (32),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3352354461021081948-2106646786,MeshCollider,Untagged,Default,True,False,-91.6103,92.394,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (35),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5697765653254604004-2106646786,MeshCollider,Untagged,Default,True,False,-91.8541,91.7936,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (29),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8624732984809446007-2106646786,MeshCollider,Untagged,Default,True,False,-82.3321,87.9274,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (25),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-861866239409618088-2106646786,MeshCollider,Untagged,Default,True,False,-83.1423,85.735,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (17),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-692535146227708764-2106646786,MeshCollider,Untagged,Default,True,False,-85.0444,85.8404,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (24),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-370060759612489020-2106646786,MeshCollider,Untagged,Default,True,False,-84.8119,86.413,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (18),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7841870680471262484-2106646786,MeshCollider,Untagged,Default,True,False,-91.1272,88.3102,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (26),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6076817858285122624-2106646786,MeshCollider,Untagged,Default,True,False,-90.8946,88.8828,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (19),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-49207483091611679-2106646786,MeshCollider,Untagged,Default,True,False,-92.8968,89.0287,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi/Cube (27),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2724155831845265223-2106646786,MeshCollider,Untagged,Default,True,False,-92.6643,89.6013,0.7761,1.7196,1.1043,1.5381
+Terrain/Cars/Semi (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-2020259573,MeshCollider,Untagged,World,True,False,88.3978,106.8907,-0.3881,13.5422,16.2188,9.7107
+Terrain/Cars/Semi (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1882177545308812102-2020259573,BoxCollider,Untagged,World,True,False,88.7609,107.0721,-2.1431,12.5073,16.1566,6.1234
+Terrain/Cars/Semi (1)/Cube (16),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8846706932602609569-2020259573,MeshCollider,Untagged,World,True,False,89.2623,103.4278,-3.7609,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (28),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6269070681405439585-2020259573,MeshCollider,Untagged,Default,True,False,92.1938,105.2155,-2.6696,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (30),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5217095567763629758-2020259573,MeshCollider,Untagged,Default,True,False,91.2271,106.7128,-2.4035,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (33),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8157055581171655505-2020259573,MeshCollider,Untagged,Default,True,False,90.6927,106.4023,-2.5979,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (31),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4627857139638134672-2020259573,MeshCollider,Untagged,Default,True,False,87.7055,112.1678,-1.4341,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (34),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6351096491857833485-2020259573,MeshCollider,Untagged,Default,True,False,87.171,111.8573,-1.6284,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (32),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3352354461021081948-2020259573,MeshCollider,Untagged,Default,True,False,86.6809,113.7549,-1.152,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (35),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5697765653254604004-2020259573,MeshCollider,Untagged,Default,True,False,86.1464,113.4444,-1.3464,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (29),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-8624732984809446007-2020259573,MeshCollider,Untagged,Default,True,False,91.6593,104.9049,-2.864,1.5887,2.0514,1.8496
+Terrain/Cars/Semi (1)/Cube (25),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-861866239409618088-2020259573,MeshCollider,Untagged,Default,True,False,89.7721,103.7239,-3.5756,1.5886,2.0515,1.8497
+Terrain/Cars/Semi (1)/Cube (17),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-692535146227708764-2020259573,MeshCollider,Untagged,Default,True,False,88.2957,104.9251,-3.4948,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (24),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-370060759612489020-2020259573,MeshCollider,Untagged,Default,True,False,88.8055,105.2213,-3.3095,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (18),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7841870680471262484-2020259573,MeshCollider,Untagged,Default,True,False,84.774,110.3801,-2.5253,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (26),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-6076817858285122624-2020259573,MeshCollider,Untagged,Default,True,False,85.2838,110.6763,-2.34,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (19),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-49207483091611679-2020259573,MeshCollider,Untagged,Default,True,False,83.7495,111.9672,-2.2433,1.5886,2.0515,1.8496
+Terrain/Cars/Semi (1)/Cube (27),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2724155831845265223-2020259573,MeshCollider,Untagged,Default,True,False,84.2592,112.2633,-2.0579,1.5886,2.0515,1.8496
+Terrain/Cars/Car,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-6118804679532188130,MeshCollider,Untagged,World,True,False,23.1685,114.3892,0.9365,6.1437,4.7166,3.604
+Terrain/Cars/Car/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-6118804679532188130,MeshCollider,Untagged,World,True,False,21.4443,115.0739,0.5146,1.3459,0.8254,1.2851
+Terrain/Cars/Car/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-6118804679532188130,MeshCollider,Untagged,World,True,False,22.4958,112.7121,0.1792,1.3459,0.8254,1.2851
+Terrain/Cars/Car/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-6118804679532188130,MeshCollider,Untagged,World,True,False,23.5226,116.0934,-0.1483,1.3459,0.8254,1.2851
+Terrain/Cars/Car/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-6118804679532188130,MeshCollider,Untagged,World,True,False,24.5742,113.7316,-0.4837,1.3459,0.8254,1.2851
+Terrain/Cars/Car,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-888218897,MeshCollider,Untagged,World,True,False,-52.4169,97.7947,1.463,6.0222,4.7166,2.2757
+Terrain/Cars/Car/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-888218897,MeshCollider,Untagged,World,True,False,-54.0074,98.4794,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-888218897,MeshCollider,Untagged,World,True,False,-52.9036,96.1176,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-888218897,MeshCollider,Untagged,World,True,False,-51.8259,99.4989,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Car/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-888218897,MeshCollider,Untagged,World,True,False,-50.7221,97.1371,0.306,1.0938,0.8254,1.0
+Terrain/Cars/Truck/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1423770865421267273-1032676633,MeshCollider,Untagged,World,True,False,-91.9006,109.7184,1.1651,4.4333,4.2325,2.9237
+Terrain/Cars/Truck/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4186545995111748481-1032676633,MeshCollider,Untagged,World,True,False,-92.8085,110.7946,-0.0652,1.5331,1.3041,1.4081
+Terrain/Cars/Truck/Cube (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2991280508657782372-1032676633,MeshCollider,Untagged,World,True,False,-91.1907,108.733,-0.3065,1.5331,1.3041,1.4081
+Terrain/Cars/Truck/Cube (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-9178309186618765945-1032676633,MeshCollider,Untagged,World,True,False,-89.6268,113.3884,-0.8946,1.5331,1.3041,1.4081
+Terrain/Cars/Truck/Cube (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-76676132381339427-1032676633,MeshCollider,Untagged,World,True,False,-88.009,111.327,-1.1359,1.5331,1.3041,1.4081
+Terrain/Cars/Truck/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3890759775596054753-1032676633,MeshCollider,Untagged,World,True,False,-89.28,111.737,1.2108,6.4734,5.8424,4.5291
+Terrain/Cars/Car (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-184668125,MeshCollider,Untagged,World,True,False,92.1122,32.4439,-1.7706,5.9066,5.496,3.777
+Terrain/Cars/Car (1)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-184668125,MeshCollider,Untagged,World,True,False,91.9962,33.7335,-3.2691,1.062,1.2906,1.3087
+Terrain/Cars/Car (1)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-184668125,MeshCollider,Untagged,World,True,False,90.3977,31.8578,-2.4187,1.062,1.2906,1.3087
+Terrain/Cars/Car (1)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-184668125,MeshCollider,Untagged,World,True,False,93.8984,32.3888,-2.6595,1.062,1.2906,1.3087
+Terrain/Cars/Car (1)/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-184668125,MeshCollider,Untagged,World,True,False,92.3,30.5131,-1.809,1.062,1.2906,1.3087
+Terrain/Cars/Truck (1)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1423770865421267273-1489146536,MeshCollider,Untagged,World,True,False,-90.8835,-3.7491,1.0129,4.3843,4.304,3.107
+Terrain/Cars/Truck (1)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-4186545995111748481-1489146536,MeshCollider,Untagged,World,True,False,-90.0287,-2.9684,-0.4556,1.4587,1.4291,1.27
+Terrain/Cars/Truck (1)/Cube (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2991280508657782372-1489146536,MeshCollider,Untagged,World,True,False,-91.7593,-4.8798,0.0706,1.4587,1.4291,1.27
+Terrain/Cars/Truck (1)/Cube (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-9178309186618765945-1489146536,MeshCollider,Untagged,World,True,False,-86.9296,-5.785,-0.4942,1.4587,1.4291,1.27
+Terrain/Cars/Truck (1)/Cube (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-76676132381339427-1489146536,MeshCollider,Untagged,World,True,False,-88.6602,-7.6964,0.032,1.4587,1.4291,1.27
+Terrain/Cars/Truck (1)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-3890759775596054753-1489146536,MeshCollider,Untagged,World,True,False,-88.3758,-5.6584,1.7801,6.2892,6.2028,4.0048
+Terrain/Cars/Car (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2090183128239039399-111278747,MeshCollider,Untagged,World,True,False,-96.437,-4.0898,1.6793,6.0767,4.7166,2.488
+Terrain/Cars/Car (2)/Cube,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-7198368505168733407-111278747,MeshCollider,Untagged,World,True,False,-98.0571,-3.4052,0.6252,1.1381,0.8254,1.0486
+Terrain/Cars/Car (2)/Cube (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-5945081381634389439-111278747,MeshCollider,Untagged,World,True,False,-96.9545,-5.767,0.5751,1.1381,0.8254,1.0486
+Terrain/Cars/Car (2)/Cube (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-2614359047781889575-111278747,MeshCollider,Untagged,World,True,False,-95.8779,-2.3856,0.5261,1.1381,0.8254,1.0486
+Terrain/Cars/Car (2)/Cube (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1916231041264559811-111278747,MeshCollider,Untagged,World,True,False,-94.7753,-4.7475,0.476,1.1381,0.8254,1.0486
+Terrain/Bounds,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-311734592-0,BoxCollider,OOB,Default,True,True,0.0,53.94,33.0,200.0,128.0,152.0855
+Terrain/Mountains/Mounting_2,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-267856293,MeshCollider,Untagged,Default,True,False,325.7285,405.9159,63.3223,273.4241,272.9095,135.6624
+Terrain/Mountains/Mounting_2 (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1133687163,MeshCollider,Untagged,Default,True,False,130.2066,453.552,29.0545,263.5927,192.7751,85.4641
+Terrain/Mountains/Mounting_2 (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1929570970,MeshCollider,Untagged,Default,True,False,-122.4856,567.1453,56.36,277.2833,278.8781,138.096
+Terrain/Mountains/Mounting_1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1856861724390114-1366166231,MeshCollider,Untagged,Default,True,False,-580.6251,-172.8715,79.0166,342.7758,359.9437,169.4621
+Terrain/Mountains/Mounting_2 (3),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-105097009,MeshCollider,Untagged,Default,True,False,-600.587,280.0392,30.0387,336.1239,381.9714,149.815
+Terrain/Mountains/Mounting_1 (1),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1856861724390114-2030119503,MeshCollider,Untagged,Default,True,False,468.9482,-490.8422,173.6086,855.0329,845.9839,381.386
+Terrain/Mountains/Mounting_2 (4),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1219283101,MeshCollider,Untagged,Default,True,False,27.7072,-555.5073,21.2192,225.988,225.5625,112.1264
+Terrain/Mountains/Mounting_2 (5),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-490897526,MeshCollider,Untagged,Default,True,False,-109.5147,-578.4962,21.2192,246.3286,258.1578,112.1264
+Terrain/Mountains/Mounting_2 (6),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1786951649,MeshCollider,Untagged,Default,True,False,-246.4916,-588.5724,48.876,291.0742,280.1777,134.9217
+Terrain/Mountains/Mounting_1 (2),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1856861724390114-1861003455,MeshCollider,Untagged,Default,True,False,572.0531,-40.3382,-31.4955,632.3569,606.2571,277.1786
+Terrain/Mountains/Mounting_2 (7),GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1459942529,MeshCollider,Untagged,Default,True,False,508.6913,248.7408,5.3906,325.5433,324.9304,161.5218
+Terrain/Mountains/Mounting_2,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1948406263984082-1031849040,MeshCollider,Untagged,Default,True,False,-449.1205,-428.542,29.0619,257.1227,364.0045,112.6455
+Terrain/Mountains/Terrain_1,GlobalObjectId_V1-2-6d9f71a96fa40a34bb1092ae399d13c5-1469552238671186-206660523,MeshCollider,Untagged,Default,True,False,-392.4901,542.6,-0.1584,974.7805,974.7808,97.5211

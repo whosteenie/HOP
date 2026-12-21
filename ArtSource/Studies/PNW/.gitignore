@@ -1,0 +1,3 @@
+# Keep the gallery and review references. Other renders stay local.
+/*.png
+!/Survey.png
