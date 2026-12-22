@@ -4,6 +4,14 @@
 
 The current model pairs satin ceramic armor with blue metal castings, polished piston rods and dark rubber seals. The build script applies the finishes after assembling the rig. The Blender file includes the materials.
 
+## Removable hip plates
+
+[Front](HipPlateStudy/Open/Front.png) · [Rear](HipPlateStudy/Open/Rear.png) · [Released](HipPlateStudy/Open/Released.png) · [Overall](HipPlateStudy/Open/Overall.png)
+
+In Pose Mode, lift the arm clear. Switch to Object Mode and select `Hip plate.L` or `Hip plate.R`. Under Object Properties → Custom Properties, slide `Release` from 0 to 1 to compress the gasket and lift the plate off the steel mount. Reset to 0 to refit it.
+
+The main build uses [the open plate](HipPlateStudy/Open/build.py). The [full-coverage study](HipPlateStudy/Kestrel.blend) remains separate.
+
 ## Hands and wrists
 
 Main includes the recessed thumb bearings, aligned wrists and three raised palm pads from the [thumb study](ThenarStudy/Kestrel.blend). The [posing guide](Posing.md) covers five hand poses and the extended right arm.

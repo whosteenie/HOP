@@ -1227,14 +1227,25 @@ def hip_cowl():
  smooth.levels=smooth.render_levels=2
  return part
 
-def calf_cup_profile():
- # Both sides of the shared calf axle use the same 26 mm captured ball.
- cup=[(-14.6,13,G),(-13.7,14.1,G),(-9,16,G),(-7.5,16.3,G),
-      (-3.2,16.3,D),(-2.9,16,D),(-2.4,16,H),(-2.2,16.6,H),
-      (.3,16.6,H),(.75,16.15,G),(.75,15.8,G),(2.5,15.5,G),
-      (3,15,D),(3,14,D),(3.35,13.75,D),(3.35,12.9,D)]
- cup.extend((13.25*sin(k*pi/48),13.25*cos(k*pi/48),D) for k in range(3,-24,-1))
- return cup
+def bearing_lip(ball_radius):
+ # Millimetres from the ball centre. A common wall, wiper and turned
+ # retainer fit both ball sizes without scaling the machined details.
+ r=ball_radius
+ lip=[(-3.2,r+2.8,D),(-2.95,r+2.55,D),(-2.45,r+2.55,H),
+      (-2.20,r+3.05,H),(-1.98,r+3.15,H),(.05,r+3.15,H),
+      (.35,r+2.85,G),(.35,r+2.55,G),(2.15,r+2.25,G),
+      (2.55,r+1.85,D),(2.55,r+1,D),(2.95,r+.75,D),(2.95,r,D)]
+ lip.extend(((r+.25)*sin(k*pi/48),(r+.25)*cos(k*pi/48),D) for k in range(3,-24,-1))
+ return lip
+
+def calf_cup_profile(entry_slope=0):
+ # The fork starts vertical. The eye is already flaring at the neck.
+ cup=[]
+ for i in range(13):
+  t=i/12
+  radius=13.8+2*t*t*(3-2*t)+4.5*entry_slope*t*(1-t)**2
+  cup.append((-12+4.5*t,radius,G))
+ return cup+bearing_lip(13)
 
 def hamstring_fork(pin):
  # One casting from the two axle bores through the spherical liner.
@@ -1283,12 +1294,7 @@ def hamstring_fork(pin):
    face([rim[37],*row[27:38][::-1],rim[27],*left])
   else:join(last,row)
   last=row
- for i in range(1,13):
-  t=i/12
-  radius=13.8+2.5*t*t*(3-2*t)
-  row=[point(radius*x,radius*y,26+4.5*t) for x,y in circle]
-  join(last,row);last=row
- cup=calf_cup_profile()[3:]
+ cup=calf_cup_profile()
  finish_ma=cup[0][2]
  for z,radius,ma in cup[1:]:
   row=[point(radius*x,radius*y,38+z) for x,y in circle]
@@ -1314,7 +1320,7 @@ def hamstring_fork(pin):
 
 def achilles_upper(pin,rocker,side):
  # The eye pitches on the axle. The stud alone swivels toward the heel.
- cup=calf_cup_profile()[1:]
+ cup=calf_cup_profile(entry_slope=.56)
  z,radius,_=cup[0]
  eye_casting('Achilles',pin,.017,.038+.001*z,.001*radius,.01024,.011,cup=cup)
  seat=pin+V((0,0,.038))
@@ -1518,9 +1524,10 @@ def waist_drive(lower,upper):
  cowl=hip_cowl()
  # A spherical carrier pivots inside the fixed hip pedestal. Both
  # bearings share a center, so the rod travel and anchor stay unchanged.
- base=[(-28,15,G),(-23,15,G),(-22,19.65,G),(-21.65,20,G),
-       (-16.4,20,G),(-15.6,19.8,G),(-12.4,17.2,G),(-11.8,16.2,G),
-       (-11.8,14,D),(-11.8,13.35,D)]
+ base=[(-28,15,G),(-23,15,G),(-22.5,17.45,G),(-22,17.95,G),
+       (-19.6,17.95,G),(-19.1,17.8,G),(-18.6,17.45,G),
+       (-17.6,16.2,G),(-16.5,15.25,G),(-15.5,14.8,G),
+       (-14.4,14.6,G),(-12.25,14.6,G),(-11.8,14.15,D),(-11.8,13.35,D)]
  base.extend((17.75*sin(k*pi/48),17.75*cos(k*pi/48),D) for k in range(-12,-24,-1))
  rod_end('Waist | Pedestal',V(lower),base)
  foot=joint('Waist anchor.'+side,lower,root)
@@ -1531,11 +1538,16 @@ def waist_drive(lower,upper):
  J=joint('Waist carrier.'+side,foot.location,foot)
  guide=J.constraints.new('DAMPED_TRACK')
  guide.target=top;guide.track_axis='TRACK_Z';guide.influence=.40
- cup=[(17.45*sin(k*pi/48),17.45*cos(k*pi/48),G) for k in range(-23,-3)]
- cup.extend([(-3.3,17.25,D),(-3,17,D),(-2.45,17,H),(-2.2,17.7,H),
-             (.35,17.7,H),(.75,17.3,G),(.75,16.95,G),(2.65,16.6,G),
-             (3.15,16.1,D),(3.15,15,D),(3.55,14.75,D),(3.55,13.9,D)])
- cup.extend((14.25*sin(k*pi/48),14.25*cos(k*pi/48),D) for k in range(3,-24,-1))
+ # Retain the spherical seat inside the pedestal. Ease the exposed
+ # shoulder into the same cylindrical wall as the two shin cups.
+ cup=[(17.45*sin(k*pi/48),17.45*cos(k*pi/48),G) for k in range(-23,-9)]
+ z0,r0,_=cup[-1]
+ for i in range(1,13):
+  t=i/12
+  z=z0+(-5-z0)*t
+  r=r0+(16.8-r0)*t*t*(3-2*t)-z0/r0*(-5-z0)*t*(1-t)**2
+  cup.append((z,r,G))
+ cup.extend(bearing_lip(14))
  rod_end('Waist | Socket',V(lower),cup)
  for origin,target in [(foot,top),(top,foot)]:
   J=joint('Waist slide.'+side,origin.location,origin)
@@ -4980,6 +4992,7 @@ runpy.run_path(str(Path(out)/'finishes.py'))
 runpy.run_path(str(Path(out)/'RibSealStudy'/'seals.py'))
 runpy.run_path(str(Path(out)/'ThenarStudy'/'build.py'))
 runpy.run_path(str(Path(out)/'FingerRollStudy'/'build.py'))
+runpy.run_path(str(Path(out)/'HipPlateStudy'/'Open'/'build.py'))
 b.ops.wm.save_as_mainfile(filepath=out+'/Kestrel.blend',compress=True)
 b.ops.object.mode_set(mode='OBJECT')
 for link in rig_links:link.mute=True
