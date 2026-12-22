@@ -36,7 +36,7 @@ Use the N panel for precise local angles. For a shortcut with the default Global
 | Ankle | X | +10° lifts the toes |
 | Hips | XYZ and translation | G Z moves the whole character vertically |
 | Spine, Chest, UpperChest and Head | XYZ | Z turns, X nods |
-| Opposition | X | Swivels the thumb around the angled palm bearing |
+| Opposition | X | Turns the recessed palm bearing |
 | Thumb and fingers | Y | Try 10° per link and reverse for the other hand |
 
 ## Navigation and reset
@@ -48,7 +48,7 @@ Use the N panel for precise local angles. For a shortcut with the default Global
 
 ## Travel checks
 
-Select a pose bone and open N > Item > Custom Properties. Each limited joint has a checkbox showing its local axis and range in degrees. Uncheck to bypass that stop. Controls without a checkbox have no travel limits. The elbow stops allow 78 degrees total bend including the initial pose. Thigh roll is provisionally limited to 15 degrees either way. Use Alt+R to reset rotation before re-enabling a stop if you moved beyond it. There is no automatic collision prevention or foot planting. Test one hinge at a time, then combine rotations. Shoulder lift was sampled to 90°, hip spread to 40°, ankle bank to ±15° and ankle pitch to ±20°. Hip pitch was sampled from -90° forward to +40° back. For a raised knee, lift the arm clear, set Hip.L X to -90° and Knee.L X to +90°. Keep HipSpread.L Y at 0° initially. Treat -90° as the forward limit, since the fork contacts the hip cover beyond it. The elbow rod can touch the forearm near 80° total bend, including the bend already in the default stance. Stay around 90° or less at the knee for clearance. Check hand, grapple and thigh clearance separately when posing a wide stance.
+Select a pose bone and open N > Item > Custom Properties. Each limited joint has a checkbox showing its local axis and range in degrees. Uncheck to bypass that stop. Controls without a checkbox have no travel limits. The elbow stops allow 107 degrees of travel. Straighten Elbow.R to +34.16° or Elbow.L to +45.62° on local X. The intermediate sleeve slides automatically. Thigh roll is provisionally limited to 15 degrees either way. Use Alt+R to reset rotation before re-enabling a stop if you moved beyond it. There is no automatic collision prevention or foot planting. Test one hinge at a time, then combine rotations. Shoulder lift was sampled to 90°, hip spread to 40°, ankle bank to ±15° and ankle pitch to ±20°. Hip pitch was sampled from -90° forward to +40° back. For a raised knee, lift the arm clear, set Hip.L X to -90° and Knee.L X to +90°. Keep HipSpread.L Y at 0° initially. Treat -90° as the forward limit, since the fork contacts the hip cover beyond it. Stay around 90° or less at the knee for clearance. Check hand, grapple and thigh clearance separately when posing a wide stance.
 
 The original mechanical helpers are driven by the pose bones. Leave them alone. The rig is for Blender posing and does not include a Unity Humanoid Avatar or a baked export skeleton.
 
@@ -57,6 +57,34 @@ ForearmRoll Z turns the gauntlet and hand together. Forefoot X lifts both toes w
 
 Set ShoulderLift.L Y to -3 degrees before rolling the left forearm. That cleared the hip and thigh at 10 degree intervals from -80 to +80 degrees of roll in the default stance. With the arm hanging down the barrel can touch the thigh and the spool can touch the hip. Try ForearmRoll.L Z -60 or +60. The wrist and grapple travel together. The elbow rocker stays on the upper bearing. Use Forefoot.L X -30 for a toe lift. The ankle and heel stay still. For toe-off, also pose the ankle and hips to keep the pads planted. These are manual controls.
 
-## Thumb opposition
+## Finger roll
 
-For the grip preview, start from rest. Set Opposition.L X to 43 degrees and Thumb.1.L through Thumb.3.L Y to -5, -12 and -19 degrees respectively. Curl each finger at 24, 33 and 12 degrees on Y. For the right hand, keep the same X angle and reverse all Y angles. These values are a starting pose for fitting a handle.
+Select IndexRoll, MiddleRoll, RingRoll or LittleRoll on either hand. Adjust local Z in the Item sidebar or press R Z Z. Alt R resets the selected control. The purple rings roll the finger after the base hinge. Limits mirror across the hands.
+
+| Finger | Left Z | Right Z |
+|---|---|---|
+| Index | −8° to 12° | −12° to 8° |
+| Middle | −4° to 2° | −2° to 4° |
+| Ring | −2° to 6° | −6° to 2° |
+| Little | −3° to 15° | −15° to 3° |
+
+Compare Finger roll | Parallel and Finger roll | Converging with all bones deselected. Older hand poses leave roll unchanged. Reset roll before applying them to reproduce their original grips.
+
+## Thumb study
+
+In Pose Mode, use the Asset Shelf or the Asset Browser with Current File.
+Deselect all bones first to apply a Hands pose to both hands.
+Rest resets the hands. Wide opens the thumb. Pinch brings the index and
+thumb together. Grip closes the hand. Reach folds the thumb across the palm.
+
+Opposition X sweeps the base toward the fingers. Thumb.1 Y lifts the padded
+section off the palm. Thumb.2 and Thumb.3 Y curl the two outer links.
+Try the grip manually on the right with X 28 degrees and Y 24, 23 and 18.
+Reverse only Y on the left. Ranges are relative to the saved rest position.
+Stops limit individual joints. They do not prevent contact with other fingers.
+
+## Forearm alignment
+
+The wrist controls share the forearm roll axis. Apply Arm | Extended.R from
+Current File to check the right arm in side view. Wrist rotation stays at zero.
+With no other pose edits, A then Alt R restores the neutral stance.

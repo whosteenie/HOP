@@ -908,10 +908,10 @@ def fork(name,pt,anchor,r,host=None,spread=(.008,.006),axis_y=False,relief=0):
   casting.modifiers.new('Blank facets','TRIANGULATE')
   b.ops.object.modifier_apply(modifier='Blank facets')
  else:
-  # Independent clevis on the heel pad or through the thorax seal.
+  # Independent clevis.
   outline=[(length,-r),(length,r)]
   outline.extend((-.81*r*sin(i*pi/24),.81*r*cos(i*pi/24)) for i in range(25))
-  casting=plate(name+' | Clevis',G if name=='Rib stay' else T,[pos(d,w,-1.61*r) for d,w in outline],axis*3.22*r,0)
+  casting=plate(name+' | Clevis',T,[pos(d,w,-1.61*r) for d,w in outline],axis*3.22*r,0)
  end=r*(1.23 if host else 1.52)
  # Slope the upper web away from the shaft as the elbow folds.
  slot=[(-1.1*r,-1.5*r),(end+relief,-1.5*r),(end,0),(end,1.5*r),(-1.1*r,1.5*r)]
@@ -949,7 +949,55 @@ def finish_fork(name,casting,center,r,axis_y,host):
  if name=='Calf trunnion':return
  ring(center,name+' | Bush',-.95*r,.95*r,.56*r,D,.44*r,axis_y)
 
-def piston_eye(label,drive,target,r,length,lip,axis_y=False,shared=False,rod_side=False):
+def elbow_casting(elbow):
+ # Extended position in the bicep frame. Route the root below the bicep rim.
+ turn=Matrix.Rotation(-m.radians(29),3,'X')
+ pin=elbow+turn@V((0,.080,.070))
+ axis=V((1,0,0))
+ host=joint_casting('Ulna',elbow,'elbow')
+ direction=turn@Matrix.Rotation(m.radians(14),3,'X')@V((0,1,0))
+ start=elbow+direction*.098
+ blank=cast_mount('Elbow rocker',start,axis,-direction,.016,host,(0,.006))
+ # The first 50 cap vertices and 40 shoulder vertices of cast_mount
+ # move together, leaving its sampled root fixed.
+ # Sweep the bearing cheeks up to the pin while keeping the root tangent.
+ for v in blank.data.vertices:
+  if v.index<90:
+   v.co=pin+Matrix.Rotation(m.radians(42),3,'X')@(v.co+blank.location-start)-blank.location
+ blank.data.update()
+ slot=plate('Rod clearance',G,[elbow+V((-.01792,y,z)) for y,z in [(-.01,-.09),(.15,-.09),(.15,.10),(-.01,.10)]],(.03584,0,0),0)
+ form_part(blank,slot)
+ finish_fork('Elbow rocker',blank,pin,.016,False,host)
+ blank.data.set_sharp_from_angle(angle=.68)
+ form_part(host,blank,'UNION')
+ return host,pin
+
+def elbow_tubes(drive,fixed,moving,paint,alloy,steel,seal):
+ # The intermediate sleeve follows half the change in pin spacing.
+ # Axial stations and bore radii are millimetres from the fixed pin.
+ def tube(label,z0,z1,outer,inner,ma,slide=False):
+  verts=[];faces=[]
+  for z,radius in [(z0,outer),(z1,outer),(z1,inner),(z0,inner)]:
+   for i in range(48):
+    t=i*pi/24
+    verts.append(V((radius*cos(t),radius*sin(t),z))*.001)
+  for i in range(192):
+   k=i-i%48+(i+1)%48
+   faces.append((i,k,(k+48)%192,(i+48)%192))
+  part=mesh(label,verts,faces,ma,.00022)
+  part.parent=drive
+  part.matrix_parent_inverse=Matrix.Identity(4)
+  if slide:
+   d=part.driver_add('location',2).driver
+   v=d.variables.new();v.type='LOC_DIFF';v.name='span'
+   v.targets[0].id=fixed;v.targets[1].id=moving
+   d.expression=f'{part.location.z:.8f}+(span-0.1423)*0.5'
+ tube('Elbow drive sleeve',25,113,16,12.15,paint)
+ for z in (25,95,108):tube('Elbow drive gland',z,z+6,17,12.15,alloy)
+ tube('Elbow slide',26,120,11.8,8.25,steel,True)
+ tube('Elbow slide wiper',115,120,12.6,11.75,seal,True)
+
+def piston_eye(label,drive,target,r,length,lip,axis_y=False,rod_side=False):
  # Split tracking into hinge rotation and lateral rod inclination.
  # The bore stays coaxial with the pin even on the offset leg drives.
  global J
@@ -960,7 +1008,16 @@ def piston_eye(label,drive,target,r,length,lip,axis_y=False,shared=False,rod_sid
   track=part.constraints.new('LOCKED_TRACK')
   track.target=target;track.lock_axis=lock;track.track_axis='TRACK_Z'
  drive.parent=hinge;drive.matrix_parent_inverse=Matrix.Translation(-center)
- half,bore=(.01024,.011) if shared else (.95*r,.56*r)
+ eye,weights=eye_casting(label,center,r,length,lip,.95*r,.56*r,axis_y,rod_side)
+ # Follow the inclined sleeve at the lip, fading to the rigid pin at the root.
+ group=eye.vertex_groups.new(name='Neck')
+ for idx,w in weights.items():group.add([idx],w,'REPLACE')
+ hook=eye.modifiers.new('Rod alignment','HOOK')
+ hook.object=drive;hook.vertex_group=group.name
+ hook.matrix_inverse=Matrix.Translation(eye.location-center)
+ J=drive
+
+def eye_casting(label,center,r,length,lip,half,bore,axis_y=False,rod_side=False,cup=None):
  # Open a rectangular window in the developed bearing surface. Wrap
  # the perimeter into a round shoulder without a boolean or a pole.
  verts=[];faces=[];weights={}
@@ -994,6 +1051,13 @@ def piston_eye(label,drive,target,r,length,lip,axis_y=False,shared=False,rod_sid
   else:join(left,last)
  boundary=[grid[i,j] for i,j in ([(k,0) for k in range(n)]+[(n,k) for k in range(n)]+
                                  [(n-k,n) for k in range(n)]+[(0,n-k) for k in range(n)])]
+ depth=(.12 if rod_side else .34)*r
+ throat=lip if rod_side else .78*lip
+ if cup:
+  # Tangent to the first span of the turned socket, with no shoulder seam.
+  z0,r0,_=cup[0];z1,r1,_=cup[1]
+  depth=.004
+  throat=lip-depth*(r1-r0)/(z1-z0)
  def sweep(t):
   row=[]
   for k in range(count):
@@ -1003,9 +1067,8 @@ def piston_eye(label,drive,target,r,length,lip,axis_y=False,shared=False,rod_sid
    # Cubic tangent to the cylinder at the root and flaring into the collar.
    u=1-t
    root_scale=.76 if rod_side else .54
-   throat=lip if rod_side else .78*lip
    q=V((x,y,z))*u**3+V((root_scale*x,root_scale*y,z+(1-root_scale)*y*y/z))*(3*u*u*t)
-   q+=V((throat*cos(a),throat*sin(a),length-(.12 if rod_side else .34)*r))*(3*u*t*t)
+   q+=V((throat*cos(a),throat*sin(a),length-depth))*(3*u*t*t)
    q+=V((lip*cos(a),lip*sin(a),length))*t**3
    idx=add(*q);row.append(idx)
    if t:weights[idx]=t*t*(3-2*t)
@@ -1022,16 +1085,25 @@ def piston_eye(label,drive,target,r,length,lip,axis_y=False,shared=False,rod_sid
     idx=add((lip+dr)*cos(a),(lip+dr)*sin(a),length+dz)
     row.append(idx);weights[idx]=1
    join(boundary,row);boundary=row
+ # Continue the eye's last loop around the retainer and into the ball seat.
+ first=len(faces)
+ if cup:
+  for z,radius,_ in cup[1:]:
+   row=[]
+   for k in range(count):
+    a=2*pi*k/count-3*pi/4
+    row.append(add(.001*radius*cos(a),.001*radius*sin(a),length+.001*(z-z0)))
+   join(boundary,row);boundary=row
  faces.append(tuple(boundary))
  eye=mesh(label+' | Eye',verts,faces,G)
+ if cup:
+  materials=list(dict.fromkeys([G]+[ma for _,_,ma in cup]))
+  for ma in materials[1:]:eye.data.materials.append(ma)
+  for i,(_,_,ma) in enumerate(cup):
+   for face in eye.data.polygons[first+i*count:first+(i+1)*count]:
+    face.material_index=materials.index(ma)
  eye.data.set_sharp_from_angle(angle=.55)
- # Follow the inclined sleeve at the lip, fading to the rigid pin at the root.
- group=eye.vertex_groups.new(name='Neck')
- for idx,w in weights.items():group.add([idx],w,'REPLACE')
- hook=eye.modifiers.new('Rod alignment','HOOK')
- hook.object=drive;hook.vertex_group=group.name
- hook.matrix_inverse=Matrix.Translation(eye.location-center)
- J=drive
+ return eye,weights
 
 def shoulder_relief(cover,axis):
  # Sweep the chest clearance about the actual shoulder axle. The cut
@@ -1075,128 +1147,259 @@ def form_part(cover,cutter,operation='DIFFERENCE'):
  b.data.objects.remove(cutter,do_unlink=True)
 
 def hip_cowl():
- # The plate wraps around the outboard end of the piston mount.
- # Leave the inboard side open against the pelvic bridge.
- verts=[];faces=[];mats=[];skirts=[]
- sections=[ # outward distance, crown radius, sweep angle, casting crown
-  (.099,.071,67,0),(.100,.072,74,0),(.102,.073,77,.004),
-  (.109,.074,80,.004),(.117,.073,77,.004),
-  (.140,.071,72,.004),(.146,.070,66,.004),(.154,.065,51,.004),
-  (.156,.064,48,0)]
- wrap=5  # First station beyond the fillet at the base of the clevis.
- for j,(x,r,span,lift) in enumerate(sections):
-  # Flat machined land for the lower fork between the two skirts.
-  seat=min(.070,r)
-  half=[(0,seat),(.35,seat/cos(.35)),(.39,r+.001)]
-  if j>wrap:
-   # Beyond the fork, blend the flat crown into the skirt without
-   # carrying the mounting land's step through the ceramic edge.
-   half=[(0,seat),(.35,r+lift),(.39,r+lift)]
-  tip=max(.062,r+lift-.010)
-  for f in (0,.18,.4,.62,.8,1):
-   a=.50+(m.radians(span)-.50)*f
-   half.append((a,r+lift-(r+lift-tip)*f*f))
-  # Roll the ceramic over the lip with complete loops. An automatic
-  # bevel here would split colors at the corners of the gasket.
-  half.extend([(a+.012,tip-.00065),(a+.020,tip-.0015),(a+.022,tip-.0022)])
-  # Short front skirt clears the pitch fork at full stride. Retain the
-  # full rear sweep and the original flat land under the waist piston.
-  limit=m.radians(33+(span-48)*.20)
-  def front(a):
-   if a<=.39:return a
-   if a>=half[-4][0]:return limit+a-half[-1][0]
-   return .39+(a-.39)*(limit-.412)/(half[-4][0]-.39)
-  outer=[(-front(a),radius) for a,radius in reversed(half[1:])]+half
-  # Match the liner to the skirt so each end can close with radial quads.
-  # Subdivide the wide crown span to keep the underside clear of the rotor.
-  inner=[(angle,.056 if angle in (outer[0][0],outer[-1][0]) else .054) for angle,_ in outer]
-  mid=len(half)-1
-  inner[1]=(outer[1][0],.055)
-  inner[-2]=(half[-2][0],.055)
-  inner[mid:mid+1]=[(-.175,.054),(0,.054),(.175,.054)]
-  path=outer+inner[::-1]
-  n=len(path)
-  for k,(a,radius) in enumerate(path):
-   verts.append(P(x,radius*sin(a),.965+radius*cos(a)))
-   if not j:continue
-   p=(j-1)*n+k;q=(j-1)*n+(k+1)%n
-   faces.append((p,p+n,q+n,q))
-   # Keep the rolled lower lip and the clevis seat in the casting.
-   distance=int(abs(k+.5-mid))
-   plated=2<j<len(sections)-1 and distance<mid-3 and (distance>=2 or j>wrap)
-   if plated:skirts.append(len(mats))
-   mats.append(W if plated else D if j==1 or distance>mid else G)
- # Avoid a single concave cap across the open bore. Split the two
- # wider spans at the crown into a triangle and a quad each.
- for start,reverse in [(0,False),(len(verts)-n,True)]:
-  def cap(*indices):
-   face=tuple(start+i for i in indices)
-   faces.append(face[::-1] if reverse else face);mats.append(G if reverse else D)
-  for i in range(len(outer)-1):
-   a=n-1-i-max(0,min(2,i-mid+1))
-   if i==mid-1:
-    cap(i,i+1,a-1,a)
-    cap(i+1,a-2,a-1)
-   elif i==mid:
-    cap(i,a-1,a)
-    cap(i,i+1,a-2,a-1)
-   else:cap(i,i+1,a-1,a)
- # Roll a single seal around the C-shaped perimeter, turning both
- # inside corners away from the mounting land.
- def radial(i,p):return V((0,p.y,p.z-.965)).normalized()
- def inset(i,p):
-  j,k=divmod(i,n)
-  run=V()
-  if j in (2,len(sections)-2):
-   run+=(V(verts[i+(n if j==2 else -n)])-p).normalized()
-  if j==wrap and abs(k-mid)<=2:
-   run+=(V(verts[i+n])-p).normalized()
-  if abs(k-mid)==mid-3 or (abs(k-mid)==2 and j<=wrap):
-   step=1 if k>mid else -1
-   run+=(V(verts[i+(step if abs(k-mid)==2 else -step)])-p).normalized()
-   # The short front skirt has less room for the rolled edge.
-   # Preserve the width of the return across the piston seat.
-   if k<mid:
-    scale=.55 if abs(k-mid)==2 else .64
-    run.y*=scale
-    run.z*=scale
-    if j==wrap and abs(k-mid)==2:run.x*=.8
-  return run
- raise_plating(verts,faces,mats,skirts,radial,winding=s,rolled=True,
-               rim_direction=inset,seal_scale=.65)
+ # One continuous saddle from the pelvic yoke to the outer return.
+ # Rows are in mm from the hip axis. The flat crown seats the piston.
+ verts=[];faces=[];mats=[]
+ def point(x,y,z):
+  verts.append(V(P(x*.001,y*.001,.965+z*.001)))
+  return len(verts)-1
+ def quad(a,c,d,e,ma=G):
+  faces.append((a,c,d,e));mats.append(ma)
+ top={};bottom={};normals={}
+ xs=[50,53,72,88,96,101,106,115,128,135,140,144,149,153,155,156]
+ for j,x in enumerate(xs):
+  u=max(0,min(1,(x-77)/34))
+  u=u*u*(3-2*u)
+  v=max(0,(x-113)/43)**2
+  w=max(0,(x-134)/22)**2
+  # Short front skirt with a swept rear hem and rounded outer corners.
+  fy=41-2*v-6*w
+  fz=50+v
+  ry=49+16*u-6*v-11*w
+  rz=44-34*u+11*v+12*w
+  z=70-4*w
+  row=[(-fy,fz),(-fy+.15,fz+1.6),(-fy+.6,fz+3.5),
+       (-fy+2,fz+8),(-fy+5-2*w,z-4),(-29+3*w,z-1.4),(-25+2*w,z-.3),
+       (-21,z),(-16,z),(-8,z),(0,z),(8,z),(16,z),(21,z),(25,z),
+       (31,z-.8),(37-3*w,z-3),(41-4*w,z-7),
+       (ry-5,rz+.54*(z-rz)),(ry-2,rz+.29*(z-rz)),
+       (ry-.6,rz+4),(ry-.15,rz+1.8),(ry,rz)]
+  for k,(y,h) in enumerate(row):
+   top[j,k]=point(x,y,h)
+   a=m.atan2(y,h)
+   # Distribute the bore quads independently of the crown curvature.
+   low=m.atan2(-fy,fz);high=m.atan2(ry,rz)
+   a=low+(high-low)*k/(len(row)-1)
+   bottom[j,k]=point(x,54.45*sin(a),54.45*cos(a))
+   dy,dh=V(row[min(k+1,len(row)-1)])-V(row[max(k-1,0)])
+   normals[top[j,k]]=V((0,-dh,dy)).normalized()
+ # The ceramic is a single U-shaped patch. Roll its entire boundary
+ # through a rubber seat before the ceramic lip, including the recess.
+ rim=set();panel=[]
+ for j in range(len(xs)-1):
+  for k in range(len(row)-1):
+   keys=((j,k),(j+1,k),(j+1,k+1),(j,k+1))
+   quad(*(bottom[i] for i in keys[::-1]))
+   ring=[top[i] for i in keys]
+   if 5<=j<13 and 2<=k<20 and (k<7 or k>=13 or j>=10):
+    panel.append(ring)
+    for a,c in zip(ring,ring[1:]+ring[:1]):
+     if (c,a) in rim:rim.remove((c,a))
+     else:rim.add((a,c))
+   else:quad(*ring)
+ for k in range(len(row)-1):
+  for j,d in ((0,1),(len(xs)-1,-1)):
+   a,c=(j,k),(j,k+1)
+   if d<0:a,c=c,a
+   quad(top[a],top[c],bottom[c],bottom[a])
+ for j in range(len(xs)-1):
+  for k,d in ((0,1),(len(row)-1,-1)):
+   a,c=(j,k),(j+1,k)
+   if d<0:a,c=c,a
+   quad(top[c],top[a],bottom[a],bottom[c])
+ edge=sorted(rim)
+ prev={a:a for a,c in edge}
+ for height,ma in [(.2,rubber),(1.35,rubber),(1.72,rubber),(1.95,E),(2.35,W),(3.92,W),(4.38,W)]:
+  layer={}
+  for a,c in edge:
+   layer[a]=len(verts)
+   verts.append(verts[a]+normals[a]*(height*.001))
+  for a,c in edge:quad(prev[a],prev[c],layer[c],layer[a],ma)
+  prev=layer
+ for i in {a for f in panel for a in f if a not in prev}:
+  verts[i]+=normals[i]*.00438
+ for f in panel:quad(*(prev.get(i,i) for i in f),ma=W)
  part=mesh('Hip cowl',verts,faces if s>0 else [f[::-1] for f in faces],G)
- part.data.set_sharp_from_angle(angle=m.radians(30))
  slots=[G,D,rubber,E,W]
  for ma in slots[1:]:part.data.materials.append(ma)
  for face,ma in zip(part.data.polygons,mats):face.material_index=slots.index(ma)
+ smooth=part.modifiers.new('Continuous saddle','SUBSURF')
+ smooth.levels=smooth.render_levels=2
  return part
 
-def isolate_saddle(pelvis):
- # Restrict the second bevel to steep edges below the rounded waist rim.
- import bmesh
- mesh=pelvis.data
- bm=bmesh.new()
- bm.from_mesh(mesh)
- bm.normal_update()
- weights=bm.edges.layers.float.get('bevel_weight_edge') or bm.edges.layers.float.new('bevel_weight_edge')
- for e in bm.edges:
-  e[weights]=float(e.calc_face_angle(0)>.45 and max((pelvis.matrix_world@v.co).z for v in e.verts)<1.05)
- bm.to_mesh(mesh)
- bm.free()
- pelvis.modifiers['Saddle edge radius'].limit_method='WEIGHT'
+def calf_cup_profile():
+ # Both sides of the shared calf axle use the same 26 mm captured ball.
+ cup=[(-14.6,13,G),(-13.7,14.1,G),(-9,16,G),(-7.5,16.3,G),
+      (-3.2,16.3,D),(-2.9,16,D),(-2.4,16,H),(-2.2,16.6,H),
+      (.3,16.6,H),(.75,16.15,G),(.75,15.8,G),(2.5,15.5,G),
+      (3,15,D),(3,14,D),(3.35,13.75,D),(3.35,12.9,D)]
+ cup.extend((13.25*sin(k*pi/48),13.25*cos(k*pi/48),D) for k in range(3,-24,-1))
+ return cup
 
-def pelvic_bridge():
- # Extend the pelvic casting to the flat inner face of the hip cover.
- # Follow the rotor bore underneath and leave the waist bearing free above.
- outline=[(-.041,1.016),(-.036,1.027),(-.025,1.035),(.025,1.035),(.042,1.027),(.049,1.010)]
- outline.extend((.054*sin(i*pi/36),.965+.054*cos(i*pi/36)) for i in range(11,-9,-1))
- web=plate('Hip saddle blank',D,[P(.052,y,z) for y,z in outline],P(.047,0,0),0)
- form_part(pelvis,web,'UNION')
- if s>0:
-  bevel=pelvis.modifiers.new('Saddle edge radius','BEVEL')
-  bevel.width=.0014;bevel.segments=3;bevel.angle_limit=.45
-  pelvis.modifiers.new('Saddle normals','WEIGHTED_NORMAL')
-  isolate_saddle(pelvis)
+def hamstring_fork(pin):
+ # One casting from the two axle bores through the spherical liner.
+ # Dimensions in mm from the shared calf pin, in the knee rocker's frame.
+ import bmesh
+ verts=[];faces=[];slots=[]
+ def point(x,y,z):
+  verts.append(pin+V((x,y,z))*.001)
+  return len(verts)-1
+ def face(indices,ma=G):
+  faces.append(indices);slots.append(ma)
+ def join(a,c,ma=G,closed=True):
+  for i in range(0 if closed else 1,len(a)):
+   face((a[i-1],a[i],c[i],c[i-1]),ma)
+ # Rounded 38.4 x 30 section. Continue both edge radii around the pin.
+ corner=[(19.2,14.15*i/5) for i in range(5)]
+ corner.extend((18.35+.85*cos(i*pi/8),14.15+.85*sin(i*pi/8)) for i in range(5))
+ corner.extend((18.35*(1-i/7),15) for i in range(1,8))
+ outline=corner+[(-x,y) for x,y in corner[-2::-1]]
+ outline+=[(x,-y) for x,y in outline[-2:0:-1]]
+ n=len(outline)
+ # Keep each cheek a single flat face until the bush bore is cut.
+ rim={k:point(*outline[k],0) for k in (*range(5,28),*range(37,60))}
+ arc=[rim[k] for k in range(5,28)]
+ right=[];left=[]
+ for i in range(1,33):
+  a=i*pi/32
+  row=([point(x,y*cos(a),-y*sin(a)) for x,y in outline[5:28]]
+       if i<32 else [rim[n-k] for k in range(5,28)])
+  join(row,arc,closed=False)
+  if i<32:
+   right.append(row[0]);left.append(row[-1])
+  arc=row
+ # Draw the flat cheeks into a short neck, then flare into the round cup.
+ circle=[(cos(2*pi*k/n),sin(2*pi*k/n)) for k in range(n)]
+ last=rim
+ for i in range(17):
+  t=i/16
+  u=t*t*(3-2*t)
+  row=[point(x+(13.8*dx-x)*u,y+(13.8*dy-y)*u,20+6*t)
+       for (x,y),(dx,dy) in zip(outline,circle)]
+  if i==0:
+   for start in (5,37):
+    for k in range(start,start+22):face((rim[k],rim[k+1],row[k+1],row[k]))
+   face([rim[59],*row[-5:],*row[:6],rim[5],*right][::-1])
+   face([rim[37],*row[27:38][::-1],rim[27],*left])
+  else:join(last,row)
+  last=row
+ for i in range(1,13):
+  t=i/12
+  radius=13.8+2.5*t*t*(3-2*t)
+  row=[point(radius*x,radius*y,26+4.5*t) for x,y in circle]
+  join(last,row);last=row
+ cup=calf_cup_profile()[3:]
+ finish_ma=cup[0][2]
+ for z,radius,ma in cup[1:]:
+  row=[point(radius*x,radius*y,38+z) for x,y in circle]
+  join(last,row,finish_ma);last=row
+  finish_ma=ma
+ face(last,D)
+ fork=mesh('Hamstring | Yoke',verts,faces,G)
+ fork.data.materials.append(D);fork.data.materials.append(H)
+ for poly,ma in zip(fork.data.polygons,slots):poly.material_index=[G,D,H].index(ma)
+ # Keep the through-slot open for the independently pitching Achilles eye.
+ slot=[(-.020,-.018),(.020,-.018),(.020,.019),(-.020,.019)]
+ form_part(fork,plate('Eye relief',G,[pin+V((-.0117,y,z)) for y,z in slot],(.0234,0,0),0))
+ form_part(fork,rod('Bush bore',pin-V((.03,0,0)),pin+V((.03,0,0)),.0107,G,edge=0,N=40))
+ bm=bmesh.new();bm.from_mesh(fork.data)
+ bm.normal_update()
+ edges=[e for e in bm.edges if e.calc_face_angle(0)>1.4 and
+        all((v.co+fork.location-pin).z<.0191 for v in e.verts)]
+ bmesh.ops.bevel(bm,geom=edges,offset=.00055,segments=4,profile=.5)
+ bm.to_mesh(fork.data);bm.free()
+ fork.data.update()
+ fork.data.set_sharp_from_angle(angle=.54)
+ return fork
+
+def achilles_upper(pin,rocker,side):
+ # The eye pitches on the axle. The stud alone swivels toward the heel.
+ cup=calf_cup_profile()[1:]
+ z,radius,_=cup[0]
+ eye_casting('Achilles',pin,.017,.038+.001*z,.001*radius,.01024,.011,cup=cup)
+ seat=pin+V((0,0,.038))
+ return joint('Achilles upper.'+side,seat,rocker)
+
+def achilles_barrel(seat,target):
+ track=J.constraints.new('DAMPED_TRACK')
+ track.target=target;track.track_axis='TRACK_Z'
+ stud=[(13*sin(k*pi/48),13*cos(k*pi/48),T) for k in range(-23,14)]
+ stud.extend([(10.6,8.15,T),(11.2,8.1,T),(12,8.4,T),(13,9.1,T),
+              (17.8,14.3,T),(18.6,14.9,G),(19.2,15,G),(21,15,G)])
+ rod_end('Achilles upper | Ball stud',seat,stud)
+ # Turn the collars with the barrel so the painted wall ends under
+ # each lip. The chrome rod slides into a blind bore from below.
+ barrel=[(21,18.9,H),(21.2,19.3,H),(21.6,19.5,H),(27.4,19.5,H),
+         (27.8,19.3,H),(28,18.9,H),(28,18,A),(92,18,D),
+         (92,19,D),(92.5,19.5,D),(98.5,19.5,D),(99,19,D),
+         (99,18,A),(107,18,H),(107,18.9,H),(107.2,19.3,H),
+         (107.6,19.5,H),(113.4,19.5,H),(113.8,19.3,H),(114,18.9,H),
+         (114,11.6,D),(114.3,11.3,D),(114.3,10.1,D),(114,9.85,D),(30,9.85,D)]
+ rod_end('Achilles sleeve',seat,barrel)
+
+def heel_socket(seat):
+ # Foot-fixed pedestal. Ease the rectangular heel pad into a round cup.
+ verts=[];faces=[];n=64
+ rows=[(-52.9,29,18,3.6),(-52.2,29.3,18.3,4),(-50,29.3,18.3,4),
+       (-49,29,18,4.5),(-47,27,17.7,6),(-43,23,17,9),
+       (-38,19,16,12),(-32,16.8,15.6,14),(-27,15.8,15.6,15.4),
+       (-23,15.7,15.7,15.7),(-21,16,16,16),(-19,17,17,17),
+       (-16,19,19,19),(-13,20.2,20.2,20.2),(-10,20.7,20.7,20.7),
+       (-4,20.7,20.7,20.7),(-3.4,20.3,20.3,20.3),(-3.4,19,19,19)]
+ for j,(z,w,h,r) in enumerate(rows):
+  for k in range(n):
+   a=2*pi*(k+.5)/n
+   # Ray intersection with a rounded rectangle, in millimetres.
+   u=abs(cos(a));v=abs(sin(a))
+   d=min(w/u,h/v)
+   if d*u>w-r and d*v>h-r:
+    q=(w-r)*u+(h-r)*v
+    d=q+(q*q+r*r-(w-r)**2-(h-r)**2)**.5
+   verts.append(seat+V((d*cos(a),d*sin(a),z))*.001)
+   if j:
+    i=(j-1)*n+k;l=(j-1)*n+(k+1)%n
+    faces.append((i,l,l+n,i+n))
+ # The spherical liner clears the ball even at combined pitch and bank.
+ for k in range(n):
+  a=2*pi*(k+.5)/n
+  verts.append(seat+V((16.7*cos(a),16.7*sin(a),-3.4))*.001)
+  i=(len(rows)-1)*n+k;l=(len(rows)-1)*n+(k+1)%n
+  faces.append((i,l,l+n,i+n))
+ for j in range(1,22):
+  t=.201+j*(1.54-.201)/21
+  for k in range(n):
+   a=2*pi*(k+.5)/n
+   verts.append(seat+V((17.05*cos(t)*cos(a),17.05*cos(t)*sin(a),-17.05*sin(t)))*.001)
+   i=(len(rows)+j-1)*n+k;l=(len(rows)+j-1)*n+(k+1)%n
+   faces.append((i,l,l+n,i+n))
+ faces.extend([tuple(reversed(range(n))),tuple(range(len(verts)-n,len(verts)))])
+ body=mesh('Achilles | Socket pedestal',verts,faces,G)
+ body.data.set_sharp_from_angle(angle=.72)
+ # Captive silver retaining ring and a recessed dark wiper.
+ section=[(-3.4,18.8,H),(-3.4,20.4,H),(-3,21,H),(-1,21,H),
+          (-.6,20.6,G),(-.6,20.1,G),(1.7,20.1,G),(2.2,19.7,D),
+          (2.2,19,D),(3.6,18.6,D),(4,18.1,D),(4,16.65,D),
+          (3.6,16.5,D),(2,16.85,D),(0,17,D),(-3.4,16.8,D)]
+ verts=[];faces=[]
+ for j,(z,r,ma) in enumerate(section):
+  for k in range(n):
+   a=2*pi*k/n
+   verts.append(seat+V((r*cos(a),r*sin(a),z))*.001)
+   i=j*n+k;l=j*n+(k+1)%n
+   faces.append((i,l,(l+n)%(n*len(section)),(i+n)%(n*len(section))))
+ ring=mesh('Achilles | Socket retainer',verts,faces,H)
+ ring.data.materials.append(G);ring.data.materials.append(D)
+ for f in ring.data.polygons:f.material_index=[H,G,D].index(section[f.index//n][2])
+ ring.data.set_sharp_from_angle(angle=.7)
+
+def heel_stud(seat,target):
+ # Aim the rigid sphere, neck and chrome shaft from their shared centre.
+ track=J.constraints.new('DAMPED_TRACK')
+ track.target=target;track.track_axis='TRACK_Z'
+ stud=[(16.5*sin(k*pi/64),16.5*cos(k*pi/64),T) for k in range(-31,22)]
+ stud.extend([(14.6,8.3,T),(15.4,8.3,T),(16.3,8.6,T),(19.1,11.2,T),
+              (19.6,11.4,G),(22.5,11.4,G),(23,10.9,D),(23,9.4,D)])
+ rod_end('Achilles | Ball stud',seat,stud)
 
 def rod_end(name,seat,section):
  # Meridian in millimetres relative to the ball centre, finish to next row.
@@ -1219,7 +1422,7 @@ def rod_end(name,seat,section):
 seal_profile=[(.48,-1.25),(.48,.60),(.70,1.02),(1.0,1.38),(1.38,1.55),
               (1.78,1.51),(2.23,1.25),(2.53,.86),(2.66,.32),(2.66,-1.25)]
 def rib_mount(point):
- # The clevis passes through a molded boot into the rigid upper frame.
+ # The socket passes through a molded boot into the rigid upper frame.
  # Sample the curved thorax along the bracket axis to seat the whole lip.
  center=V(point)
  axis=V((0,1,0))
@@ -1254,13 +1457,64 @@ def rib_mount(point):
    faces.append((a,c,(c+n)%len(verts),(a+n)%len(verts)))
  boot=mesh('Rib stay | Compression boot',verts,faces,rubber)
  boot.data.set_sharp_from_angle(angle=.96)
- fork('Rib stay',point,center+arm*(max(depths)+.003),.010,axis_y=True)
+ rib_socket(center,arm,across,outline,1000*max(depths)+3)
+
+def rib_socket(center,arm,across,outline,depth):
+ # Blend the rectangular land under the compression boot into a downward
+ # facing socket. All sections are in mm from the original pivot.
+ n=len(outline)
+ verts=[];faces=[];slots=[]
+ tilt=Matrix.Rotation(s*m.radians(8),3,'Y')
+ up=tilt@V((0,0,1))
+ ring=[tilt@V((cos(i*2*pi/n+pi/6),sin(i*2*pi/n+pi/6),0)) for i in range(n)]
+ def row(points,ma=G):
+  base=len(verts)
+  verts.extend(center+.001*p for p in points)
+  if base:
+   for i in range(n):
+    a=base+i;c=base+(i+1)%n
+    faces.append((a-n,a,c,c-n));slots.append(ma)
+  else:
+   faces.append(tuple(range(n)));slots.append(ma)
+ land=[across*(x+.85*u)+V((0,y+.85*w,0)) for x,y,u,w in outline]
+ row(p+depth*arm for p in land)
+ for k in range(25):
+  t=k/24;u=1-t
+  curve=[]
+  for p,d in zip(land,ring):
+   outside=(1+s*d.x)/2
+   a=p+25*arm
+   c=a-(3.3+9*outside)*arm
+   f=17.25*d+2.1*up
+   e=f+(2.6+16.5*outside)*up
+   curve.append(u**3*a+3*t*u*u*c+3*t*t*u*e+t**3*f)
+  row(curve)
+ # A recessed wiper and a shallow retaining lip leave the stem room to tilt.
+ section=[(1.65,17.25,G),(1.3,17,D),(.9,17,D),(.65,17.5,H),
+          (.45,17.75,H),(-1.5,17.75,H),(-1.95,17.3,H),(-1.95,16.95,G),
+          (-2.55,16.7,G),(-2.95,16.3,G),(-2.95,15,D),(-3.25,14.7,D),
+          (-3.25,13.89,D)]
+ section.extend((14.25*sin(i*pi/48),14.25*cos(i*pi/48),D) for i in range(-3,24))
+ for z,r,ma in section:row((d*r+up*z for d in ring),ma)
+ faces.append(tuple(reversed(range(len(verts)-n,len(verts)))));slots.append(D)
+ cup=mesh('Rib stay | Socket',verts,faces,G)
+ cup.data.materials.append(D);cup.data.materials.append(H)
+ for face,ma in zip(cup.data.polygons,slots):face.material_index=[G,D,H].index(ma)
+ cup.data.set_sharp_from_angle(angle=.54)
+
+def rib_stud(point):
+ # The stud and the cylinder move together, with the ball concentric
+ # to the fixed seat even when all three spine controls rotate.
+ stud=[(14*sin(k*pi/48),14*cos(k*pi/48),T) for k in range(-23,19)]
+ stud.extend([(13.3,5.25,T),(14,5.2,T),(15.6,5.2,T),(16.6,5.4,T),
+              (17.8,5.95,T),(25.4,10.5,T),(26.6,10.95,T),(27.3,11,G),
+              (27.3,11.35,G),(27.65,11.7,G),(30.35,11.7,G)])
+ rod_end('Rib stay | Ball stud',V(point),stud)
 
 def waist_drive(lower,upper):
  global J
  side='L' if s>0 else 'R'
  J=root
- pelvic_bridge()
  cowl=hip_cowl()
  # A spherical carrier pivots inside the fixed hip pedestal. Both
  # bearings share a center, so the rod travel and anchor stay unchanged.
@@ -1285,17 +1539,19 @@ def waist_drive(lower,upper):
  rod_end('Waist | Socket',V(lower),cup)
  for origin,target in [(foot,top),(top,foot)]:
   J=joint('Waist slide.'+side,origin.location,origin)
+  track=J.constraints.new('DAMPED_TRACK')
+  track.target=target;track.track_axis='TRACK_Z'
   if origin==foot:
-   track=J.constraints.new('DAMPED_TRACK')
-   track.target=target;track.track_axis='TRACK_Z'
    stud=[(14*sin(k*pi/48),14*cos(k*pi/48),T) for k in range(-23,18)]
    stud.extend([(12.9,5.9,T),(13.4,5.9,T),(13.9,6.2,T),(15.7,8.1,T),
                 (16.2,8.25,G),(18.6,8.25,G),(19,7.85,D),(19,6.85,D)])
    rod_end('Waist | Ball stud',V(lower),stud)
-  else:piston_eye('Rib stay',J,target,.010,.031,.0085,axis_y=True)
+  else:rib_stud(upper)
   def end(d):return origin.location+V((0,0,d))
   if origin==foot:
-   rod('Waist | Ram',end(.019),end(.086),.007,H,edge=.00025,N=48)
+   # Clear the upper stud at full compression. The slide retains 11 mm
+   # of engagement with the ram when extended.
+   rod('Waist | Ram',end(.019),end(.079),.007,H,edge=.00025,N=48)
   else:
    rod('Waist | Cylinder',end(.030),end(.084),.015,T)
    for d in (.030,.067,.079):
@@ -2243,8 +2499,8 @@ def back_module(x):
 back_module(0)
 for s in [-1,1]:
  def P(x,y,z):return (s*x,y,z)
- # Keep the whole fork root above the 1.230 m break in the flank.
- waist_drive(P(.121,0,1.062),P(.152,0,1.235))
+ # Keep the socket root above the 1.230 m break in the flank.
+ waist_drive(P(0.119,0,1.062),P(0.144,0,1.235))
  back_module(s*.111)
  # Flat lands on the manifold and underside of the radiator take the fittings.
  for k in range(2):
@@ -2788,43 +3044,88 @@ def carpal_socket():
  loft('Wrist | Ferrule',G,[(z,s*.303,-.094+(z-.831)/3,w,h,-h*.304)
       for z,w,h in [(.861,.035,.039),(.863,.036,.040),(.865,.033,.037),(.875,.032,.037)]],.00045,1,64)
 
-def palm_drop(y):
- # Fill out the little-finger side. Leave the index and thumb seats fixed.
- return .011*max(0,min(1,(y+.165)/.0735))
+def knuckle_line(y):
+ # Height in mm in the knuckle frame, with the fingers pointing down.
+ # Tangents to a shallow arch, easing to a straight pinky-side return.
+ u=y+141
+ t=min(30,u)
+ return 719+.06*u+.008*t*(2*u-t)
+
+def knuckle_pin(i):
+ y=-165+i*24.5
+ return V(P(.303,.001*y,.001*(knuckle_line(y)-9)))
+
+# Swing the entire knuckle arch toward the wrist axis. Anchor the cut
+# near the index so the extra length goes mostly to the little finger.
+knuckle_frame=(Matrix.Translation((0,-.165,.718)) @
+               Matrix.Rotation(m.radians(-18),4,'X') @
+               Matrix.Translation((0,.165,-.720)))
+
+def knuckle_lands():
+ # Rotate the tangent planes along with their hinges. Heights in mm.
+ for y in (-165,-140.5,-116,-111):
+  point=knuckle_frame@V((0,.001*y,.001*knuckle_line(y)))
+  normal=knuckle_frame.to_3x3()@V((0,.06+.016*(y+141),-1))
+  slope=-normal.y/normal.z
+  yield slope,1000*(point.z-slope*point.y)
+
+# Paired traction pads on the planar land, clear of the thumb bevel.
+# Outlines are in millimetres in the finished wrist frame.
+palm_pads=[
+ [(-104,794),(-85,794),(-80,789),(-82,746),(-86,727),(-92,722),(-111,721),(-116,726)],
+ [(-131,780),(-119,797),(-109,795),(-120,726),(-126,720),(-144,722),(-152,732)]]
 
 thumb_angle=m.radians(30)
-seat_x,seat_y=.299,-.156
-land_end=seat_y+(seat_x-.2895)/m.tan(thumb_angle)
+thumb_pitch=m.radians(27)
+seat_x,seat_y,seat_z=.3005,-.160,.780
+
+def thumb_seat(s):
+ return Matrix.Rotation(s*thumb_angle,3,'Z') @ Matrix.Rotation(s*thumb_pitch,3,'Y')
+
 def palm_casting():
- # Retain the full-width index fork land below the oblique thumb seat.
- rows=[(.752,.303,.00985,-.1751,-.079,.0012,0),
-       (.758,.303,.013,-.174,-.074,.002,0),
-       (.769,.304,.0145,-.172,-.072,.0028,0),
-       (.797,.304,.016,-.166,-.071,.0035,0),
-       (.804,.304,.017,-.142,-.071,.005,-.005),
-       (.811,.303,.017,-.133,-.073,.006,-.008)]
- verts=[];faces=[]
- for j,(z,x,w,front,rear,b,tilt) in enumerate(rows):
-  path=[(-w+b,front),(w-b,front),(w,front+b),(w,rear-b),
-        (w-b,rear),(-w+b,rear),(-w,rear-b),(-w,front+b)]
-  # Keep the bearing footprint planar all the way to the wrist taper.
-  if 1<=j<=4:
-   path[6]=(.2895-x,rear-b)
-   path[7]=(.2895-x,land_end)
-   y=-.1738 if j<4 else -.146
-   path[0]=(seat_x-x-(y-seat_y)*m.tan(thumb_angle),y)
-   if j==1:
-    path[7]=(.2895-x,-.1718)
-    path[0]=(.2915-x,-.1738)
-  for k,(dx,y) in enumerate(path):
-   # Keep the underside planar across all four fork unions.
-   drop=(y+.165)*(.011/.0735)*max(0,min(1,(.797-z)/.035))
-   verts.append(P(x+dx,y,z-drop+tilt*(2*(y-front)/(rear-front)-1)))
-   if j:
-    p=(j-1)*8+k;q=(j-1)*8+(k+1)%8
-    faces.append((p,q,q+8,p+8))
- faces.extend([tuple(reversed(range(8))),tuple(range(len(verts)-8,len(verts)))])
- return mesh('Palm chassis',verts,faces if s>0 else [f[::-1] for f in faces],G)
+ # Plane equations in mm. The middle knuckle projects the farthest.
+ # The inclined thumb face runs out into the flat grip above the index fork.
+ from mathutils.geometry import points_in_planes
+ import bmesh
+ normal=thumb_seat(1)@V((-1,0,0))
+ seat=V((seat_x,seat_y,seat_z))*1000
+ # Keep the back planar. Cut close to the bearing first, then narrow
+ # the shoulder more steeply where it meets the wrist spindle.
+ def thumb_edge(slope,height):
+  y=-175.2-.01*(height-780)
+  return (.30,-1,slope,y-.30*309-slope*height)
+ planes=[
+  (-1,0,0,289.5), (1,0,-.033,-290.695),        # grip and dorsal cover
+  (0,1,0,75.4), thumb_edge(-.01,780),          # taper toward the knuckles
+  (0,1,-.11,75.4+.11*758),
+  (0,.2,1,-786.5),                             # wrist
+  thumb_edge(.68,781), thumb_edge(2.5,796.5),
+  (*normal,-normal.dot(seat))]
+ # Keep each hinge on one flat land. The last two share the same return.
+ for slope,height in knuckle_lands():
+  planes.append((0,slope,-1,height))
+ points,_=points_in_planes([V(p) for p in planes],.001,.001)
+ bm=bmesh.new()
+ for p in points:bm.verts.new(P(*(.001*p)))
+ bmesh.ops.convex_hull(bm,input=list(bm.verts))
+ bmesh.ops.dissolve_limit(bm,angle_limit=.001,verts=list(bm.verts),edges=list(bm.edges))
+ bmesh.ops.bevel(bm,geom=list(bm.edges),offset=.0015,segments=6,profile=.5)
+ bm.verts.index_update()
+ palm=mesh('Palm chassis',[v.co for v in bm.verts],
+           [[v.index for v in f.verts] for f in bm.faces],G)
+ bm.free()
+ return palm
+
+def join_cheek(palm,pivot_point,normal,sign):
+ start=pivot_point+normal*(sign*.00725)
+ depth=.014
+ lug=plate('Knuckle | Cheek',G,[start+V((0,y,z)) for y,z in
+     [(.006*cos(t*pi/20),.006*sin(t*pi/20)) for t in range(20,41)]+[(.006,depth),(-.006,depth)]],
+     normal*(sign*.0026),0)
+ form_part(lug,rod('Pin bore',pivot_point-normal*.012,pivot_point+normal*.012,.0029,G,edge=0,N=32))
+ lug.data.transform(Matrix.Translation(-lug.location)@knuckle_frame@Matrix.Translation(lug.location))
+ lug.data.update()
+ form_part(palm,lug,'UNION')
 
 def palm_fork(palm,center,axis,w,thumb):
  # Carry the full width of both ears into the palm. Keep a straight
@@ -2964,70 +3265,57 @@ def finger_link(name,a,c,u,w,next_w,first,last):
    rod('Grip rib',p-u*w*.55,p+u*w*.55,.00048,T,edge=.00015,N=8)
 
 def dorsal_cover():
- # Four scallops follow the socket centres. The dark perimeter folds
- # under the ceramic, with a recessed three-bar register near the wrist.
- rows=[(.748,-.127,.048,.318),(.753,-.126,.047,.319),
-       (.758,-.124,.045,.320),(.775,-.118,.043,.323),
-       (.782,-.115,.041,.324),(.783,-.1147,.041,.324),
-       (.793,-.111,.036,.324),(.794,-.1107,.036,.324),
-       (.805,-.106,.029,.323)]
+ # Sections in the wrist frame, in mm. The first three follow the
+ # arched knuckle line. Higher sections narrow into the wrist and
+ # keep the three-bar register the same size on both hands.
+ rows=[(-165,-85,1.2,1.0),(-166,-84,5,1.9),(-167,-84,8.5,2.9),
+       (-169,-80,746,4.7),(-168,-78,768,5.7),(-165,-78,777,5.9),
+       (-164,-78,778,5.9),(-153,-78,789,5.3),(-152,-78,790,5.2),(-136,-79,805,3.6)]
  verts=[];faces=[];finishes=[]
  def panel(points,ma):
   faces.append(points if s>0 else points[::-1]);finishes.append(ma)
  n=33
- for j,(z,y,w,x) in enumerate(rows):
+ for j,(left,right,rise,crown) in enumerate(rows):
   for k in range(n):
    u=k/16-1
+   y=left+(right-left)*k/32
    notch=(1+cos(k*pi/4))/2
-   rise=.00025*abs(k-12)
-   dz=(.003*notch+rise*.65)*max(0,1-j*.5)-.005*u*max(0,(z-.775)/.030)
-   # Ease both wrist corners inside the chamfered palm footprint.
-   # The perimeter and its backing follow this same edge.
-   if j==len(rows)-1:dz-=.0025*abs(u)**6
-   recess=j in (5,6) and k in (13,14,16,17,19,20)
-   depth=.002*u*u+.0007*notch*max(0,1-j*.5)+.00085*recess
-   # Carry the lower reveal around the extended casting without changing
-   # the wrist corners or the register above it.
-   fill=max(0,min(1,(.797-z)/.035))
-   lateral=y+w*u+.003*max(u,0)**2*fill
-   verts.append(V(P(x-depth,lateral,z+dz-palm_drop(lateral)*fill)))
+   if j<3:
+    z=max(slope*y+h for slope,h in knuckle_lands())+rise+2*notch*(1-j*.5)
+   else:
+    z=rise+(4 if j==3 else -6)*u
+    if j==9:z-=2*abs(u)**6
+    # The indicator rails run straight, independent of the side taper.
+    if 5<=j<=8:
+     y0=-116+.22*(z-783)+2.18*(k-16)
+     y+=(y0-y)*min(1,(1-abs(u))/.69)
+   recess=j in (6,7) and k in (13,14,16,17,19,20)
+   x=290.695+.033*z+crown*(1-.38*u*u)-.85*recess
+   verts.append(V(P(x*.001,y*.001,z*.001)))
    if j and k:
     p=(j-1)*n+k-1
     ma=D if j==1 else G if j==2 else W
-    if 5<=j<=7 and 13<=k<=21:
-     ma=T if j!=6 or k not in (14,17,20) else A if k==14 else D
+    if 6<=j<=8 and 13<=k<=21:
+     ma=T if j!=7 or k not in (14,17,20) else A if k==14 else D
     panel((p,p+1,p+n+1,p+n),ma)
- # The closely spaced register rows should only shape the recess.
- # Fair both sides from the broad palm to the wrist before building
- # the backing and seal. Keep the original surface at the register.
- for k in range(n):
-  blend=min(1,max(0,(abs(k-16)-5)/9))
-  if not blend:continue
-  a,b=verts[3*n+k],verts[8*n+k]
-  for j in range(4,8):
-   p=verts[j*n+k]
-   t=(p.z-a.z)/(b.z-a.z)
-   side=a.lerp(b,t)
-   side.x+=s*.004*t*(1-t)
-   verts[j*n+k]=p.lerp(side,blend*blend*(3-2*blend))
  last=(len(rows)-1)*n
  edge=list(range(n))+[i*n-1 for i in range(2,len(rows)+1)]
  edge+=list(range(last+n-2,last-1,-1))+list(range(last-n,0,-n))
  border=edge
  for dx,shrink,ma in [(.001,.976,E),(.002,.965,D),(.008,.955,G)]:
   rim=[]
-  for i in edge:
+  for i in border:
    p=verts[i]
    rim.append(len(verts))
-   verts.append(V((p.x-s*dx,-.118+(p.y+.118)*shrink,.778+(p.z-.778)*shrink)))
+   verts.append(V((p.x-s*dx,-.122+(p.y+.122)*shrink,.760+(p.z-.760)*shrink)))
   for i in range(len(edge)):
-   panel((edge[i],edge[i-1],rim[i-1],rim[i]),D if verts[edge[i]].z<.757 else ma)
+   panel((edge[i],edge[i-1],rim[i-1],rim[i]),D if border[i]<2*n else ma)
   edge=rim
  back=dict(zip(border,edge))
  for i in range(n*len(rows)):
   if i not in back:
    p=verts[i];back[i]=len(verts)
-   verts.append(V((p.x-s*.008,-.118+(p.y+.118)*.955,.778+(p.z-.778)*.955)))
+   verts.append(V((p.x-s*.008,-.122+(p.y+.122)*.955,.760+(p.z-.760)*.955)))
   if i>=n and i%n:
    panel((back[i],back[i-n],back[i-n-1],back[i-1]),D)
  # Lift the recessed register with the face, leaving the scalloped
@@ -3135,7 +3423,7 @@ for s in [-1,1]:
   (1.328,.237,0,.052,.061,.059),(1.331,.237,0,.051,.059,.058)],arm_finish,bicep=True)
  # Keep the entire clevis below the 1.324 m trim, including the
  # uphill edge where the fork meets the curved back of the bicep.
- top=P(.241,.108,1.308);bottom=P(.265,.115,1.114)
+ top=P(.241,0.095,1.308)
  fork('Humeral bracket',top,P(.241,.032,top[2]-.013),.016,humerus,(.008,.004))
  # Both uprights land directly on the flat end of the bicep casting.
  elbow=V(P(.265,.024,1.098))
@@ -3190,9 +3478,7 @@ for s in [-1,1]:
  cover.data.normals_split_custom_set([normals.get(loop.vertex_index,(0,0,0)) for loop in cover.data.loops])
  fore=joint('Elbow.'+side,P(.265,.024,1.098),arm)
  elbow=V(P(.265,.024,1.098))
- local_pin=elbow+Matrix.Rotation(.09,3,'X')@(V(bottom)-elbow)
- ulna=joint_casting('Ulna',elbow,'elbow')
- fork('Elbow rocker',local_pin,elbow+(local_pin-elbow).normalized()*.029,.016,ulna,(0,.007),relief=.026)
+ ulna,local_pin=elbow_casting(elbow)
  # End the rigid core inside the gauntlet, clear of the flexing valleys.
  core=rod('Ulna',P(.265,-.072,.882),P(.265,-.012,1.025),.029,D,.022)
  # The seat lands parallel to the ceramic's top plane. The wiper and
@@ -3213,9 +3499,8 @@ for s in [-1,1]:
   else:piston_eye('Elbow rocker',J,target,.016,.021,.0088,rod_side=True)
   def endpt(d):return origin.location+V((0,0,d))
   if origin==fixed:
-   rod('Elbow drive sleeve',endpt(.025),endpt(.155),.016,T)
-   for d in (.025,.136,.15):rod('Elbow drive gland',endpt(d),endpt(d+.006),.017,H,edge=.0007)
-  else:rod('Elbow drive shaft',endpt(.020),endpt(.143),.008,H)
+   elbow_tubes(J,fixed,moving,T,H,G,D)
+  else:rod('Elbow drive shaft',endpt(.020),endpt(.115),.008,H)
  J=fore
  # The gauntlet, launcher and hand share a .303 authoring centerline.
  # Register their roots to the pivot once the hand hierarchy is complete.
@@ -3288,7 +3573,7 @@ for s in [-1,1]:
   rod('Winch | Bearing race',hub(.2383),hub(.2365),.020,H,edge=.00025,N=48)
   rod('Winch | Spindle',hub(.244),hub(.233),.016,D,edge=.00025,N=48)
   for x,w,r,ma in [(.235,.003,.039,G),(.232,.00435,.044,H),(.22765,.02565,core_radius,D),
-                   (.202,.003,.044,G),(.199,.001,.026,A),(.198,.0015,.014,B)]:
+                   (.202,.003,.044,H),(.199,.001,.026,A),(.198,.0015,.014,B)]:
    rod('Winch',hub(x),hub(x-w),r,ma)
   socket_bolt('Winch | Axle',hub(.1965),-right,1.18,H)
   tangent=up
@@ -3427,15 +3712,11 @@ for s in [-1,1]:
       (.820,s*.303,-.09767,.022,.026,-.0079)],.00055,.95)
  palm=palm_casting()
  dorsal_cover()
- loft('Palm grip',D,[(.756,s*.292,-.103,.004,.017),(.764,s*.29,-.101,.005,.02),(.794,s*.289,-.094,.004,.014)],.0015,.55)
- thumb_grip=loft('Palm grip',D,[(.756,s*.292,-.141,.004,.012),(.764,s*.29,-.136,.005,.013),(.794,s*.289,-.126,.004,.012)],.0015,.55)
- for v in thumb_grip.data.vertices:
-  v.co.x+=s*max(0,land_end-(thumb_grip.location.y+v.co.y))*m.tan(thumb_angle)
- thumb_grip.data.update()
+ for outline in palm_pads:
+  plate('Palm grip',D,[P(.2903,y*.001,z*.001) for y,z in outline],(-s*.004,0,0),.00145)
  # Mirror the socket normal and the entire thumb chain together.
- thumb_frame=Matrix.Rotation(s*thumb_angle,3,'Z')
- def base(x):return V(P(seat_x,seat_y,.786))+thumb_frame@V((s*(x-.2895),0,0))
- form_part(thumb_grip,rod('Thumb relief',base(.27),base(.306),.0144,D,edge=0,N=48))
+ thumb_frame=thumb_seat(s)
+ def base(x):return V(P(seat_x,seat_y,seat_z))+thumb_frame@V((s*(x-.2895),0,0))
 
  rod('Thumb | Seal',base(.2857),base(.2837),.012,D,edge=.00022,N=48)
  rod('Thumb | Pivot',base(.286),base(.282),.008,H,edge=.00022,N=40)
@@ -3463,15 +3744,7 @@ for s in [-1,1]:
     pivot_point=a+V((0,0,.012))
     normal=V((1,0,0))
     for sign in (-1,1):
-     start=pivot_point+normal*(sign*.00725)
-     depth=.011 if name=='Index' else .014
-     lug=plate('Knuckle | Cheek',G,[start+V((0,y,z)) for y,z in
-         [(.006*cos(t*pi/20),.006*sin(t*pi/20)) for t in range(20,41)]+[(.006,depth),(-.006,depth)]],
-         normal*(sign*.0026),0)
-     form_part(lug,rod('Pin bore',pivot_point-normal*.012,pivot_point+normal*.012,.0029,G,edge=0,N=32))
-     # Join the fixed ears while the palm and knuckle bank still
-     # share the same frame. The cross pin and swivel stay separate.
-     form_part(palm,lug,'UNION')
+     join_cheek(palm,pivot_point,normal,sign)
      socket_bolt('Knuckle',pivot_point+normal*(sign*.00985),normal*sign,.55)
     rod('Knuckle | Pin',pivot_point-normal*.0098,pivot_point+normal*.0098,.0027,H,edge=.00015)
     parent=joint(name+'Spread.'+side,pivot_point,bank)
@@ -3482,28 +3755,17 @@ for s in [-1,1]:
    finger_link(name,a,c,u,w,w-r*.075,j==0,last)
   J=hand
  for i,name in enumerate(('Index','Middle','Ring','Little')):
-  y=-.165+i*.0245;z=(.738,.735,.737,.741)[i]-palm_drop(y)
-  points=[V(P(.303,y,z-.007))]
+  points=[knuckle_pin(i)-V((0,0,.012))]
   for angle,length in zip((9+i*5,43+i*7,76+i*7),(.041,.029,.024)):
    t=m.radians(angle)
    points.append(points[-1]+V(P(-sin(t),0,-cos(t)))*length*(.97,1,.937,.79)[i])
   digit(name,points,(.0108,.011,.0104,.0094)[i],V((0,s,0)))
  digit('Thumb',[V(P(*p)) for p in [(.2705,-.155,.786),(.251,-.155,.763),(.239,-.155,.737),(.24,-.155,.713)]],.0107,V((0,-s,0)))
- # Set the angle only after the fork unions in the common rest frame.
- # Carry the same rotation through the fork roots and the scalloped
- # cover. Ease out before the thumb socket and fixed wrist spindle.
+ # Offset the first hinge to keep a relaxed curl on the inclined seat.
  swivel.location=base(.284)
- swivel.rotation_euler=(.135,0,s*thumb_angle)
- bank.rotation_euler.x=m.radians(-15)
- turn=bank.rotation_euler.to_matrix()
- for part in hand.children:
-  if not part.name.startswith(('Palm chassis','Palm grip','Dorsal shell')):continue
-  for vertex in part.data.vertices:
-   point=part.location+vertex.co
-   t=max(0,min(1,(.764-point.z)/.008))
-   delta=point-bank.location
-   vertex.co+=(turn@delta-delta)*t*t*(3-2*t)
-  part.data.update()
+ swivel.rotation_euler=(thumb_frame@Matrix.Rotation(.135,3,'X')).to_euler()
+ b.data.objects['Thumb.1.'+side].rotation_euler.y=-s*m.radians(18)
+ bank.matrix_basis=knuckle_frame@bank.matrix_basis
  # Roll the fixed socket into the flat palm land. The last visible
  # ring meets the casting tangentially, clear of the edge chamfer.
  rings=[];walls=[];n=64
@@ -3535,7 +3797,7 @@ for s in [-1,1]:
    edge[weights]=1
  bm.to_mesh(palm.data);bm.free()
  bevel.limit_method="WEIGHT"
- palm.modifiers.new('Palm normals','WEIGHTED_NORMAL')
+ palm.modifiers.new('Palm normals','WEIGHTED_NORMAL').weight=12
  # Restore the same rest transforms below the inclined spindle.
  moving_shell=[child for child in fore.children if child not in elbow_parts]+[core,rotating_seat]
  roll=joint('ForearmRoll.'+side,spindle,fore)
@@ -3615,9 +3877,9 @@ for s in [-1,1]:
  slots=[G,D,A,W,E,T,rubber]
  for ma in slots[1:]:body.data.materials.append(ma)
  for poly,ma in zip(body.data.polygons,materials):poly.material_index=slots.index(ma)
- knee_pin=P(.161,.107,.411)
+ knee_pin=P(.161,0.1,.411)
  # Keep the fork below the hip trim with its original 5 mm rake.
- thigh_pin=P(.118,.12,.867)
+ thigh_pin=P(.118,0.094,.867)
  fork('Femur bracket',thigh_pin,P(.118,.035,thigh_pin[2]-.005),.021,body,(.010,.005))
  knee=V(P(.153,-.048,.544))
  # The femur carries a fork on either side of the tibial bearing.
@@ -3678,27 +3940,11 @@ for s in [-1,1]:
   return pivot
  yoke=rocker('Knee rocker',fixed,'TRACK_Z')
  pin=V(knee_pin)
- # A single bored fork carries the cup on a flat shoulder over the pin.
- profile=[(.015*cos(k*pi/24),.015*sin(k*pi/24)) for k in range(24,49)]
- profile.extend([(.015,.020),(.014,.0235),(-.014,.0235),(-.015,.020)])
- bridge=plate('Hamstring | Yoke',G,[pin+V((-.0192,y,z)) for y,z in profile],(.0384,0,0),0)
- slot=[(-.020,-.018),(.020,-.018),(.020,.019),(-.020,.019)]
- form_part(bridge,plate('Eye relief',D,[pin+V((-.0117,y,z)) for y,z in slot],(.0234,0,0),0))
- form_part(bridge,rod('Bush bore',pin-V((.03,0,0)),pin+V((.03,0,0)),.0107,D,edge=0,N=40))
- bevel=bridge.modifiers.new('Fork radius','BEVEL');bevel.width=.00085;bevel.segments=3
- bridge.modifiers.new('Fork normals','WEIGHTED_NORMAL')
+ hamstring_fork(pin)
  for e in (-1,1):
   ring(pin,'Hamstring | Bush',*sorted((e*.0117,e*.0192)),.0107,D,.0088)
   ring(pin,'Calf | Spacer',*sorted((e*.0103,e*.0117)),.013,H,.0088)
  seat=pin+V((0,0,.038))
- # Undercut return captures the ball above its equator. A narrow
- # steel retaining band and recessed black wiper stay on the fork.
- cup=[(-14.6,13,G),(-13.7,14.1,G),(-9,16,G),(-7.5,16.3,G),
-      (-3.2,16.3,D),(-2.9,16,D),(-2.4,16,H),(-2.2,16.6,H),
-      (.3,16.6,H),(.75,16.15,G),(.75,15.8,G),(2.5,15.5,G),
-      (3,15,D),(3,14,D),(3.35,13.75,D),(3.35,12.9,D)]
- cup.extend((13.25*sin(k*pi/48),13.25*cos(k*pi/48),D) for k in range(3,-24,-1))
- rod_end('Hamstring | Socket',seat,cup)
  socket=joint('Knee rod seat.'+side,seat,yoke)
  # All five sliding interfaces share the travel between the barrel mouth
  # and the stud shoulder. The measured minimum span is 129 mm near 103?.
@@ -3772,7 +4018,7 @@ for s in [-1,1]:
  # The shin ends in a rotary collar. Toe-out turns the entire hinge,
  # while foot pitch rotates only the two cheeks around its through pin.
  ankle=V(P(.194,0,.123))
- heel_seat=V(P(.194,.094,.099))
+ heel_seat=V(P(.194,0.08,.099))
  local_heel=heel_seat+V((0,0,.055))
  # Both rod ends turn independently about the same transverse pin.
  fork('Calf trunnion',knee_pin,P(.161,.045,.411),.020,tibia)
@@ -3960,8 +4206,7 @@ for s in [-1,1]:
       (hz-.007,hx,hy,.037,.025),(hz,hx,hy,.037,.025)],.003,.46)
  for k in (-1,1):
   rear_fastener(brace,s*(.194+k*.0305))
- # Seat the rocker on a compressed rubber pad. Round the corners
- # inside the brace's flat land and leave the pin center fixed.
+ # Retain the heel footprint and the original piston travel.
  rocker_radius=.018
  rise=V((0,0,.0024))
  corner=.0036
@@ -3973,22 +4218,17 @@ for s in [-1,1]:
    y=dy*(rocker_radius+.0008-corner)+corner*sin(angle)
    footprint.append(heel_seat+V((x,y,0)))
  plate('Heel rocker | Compression seal',rubber,footprint,rise,.0005)
- fork('Heel rocker',local_heel,heel_seat+rise,rocker_radius)
- # Track both rod ends so the Achilles remains seated when the foot pitches.
- upper_pin=moving
+ heel_socket(local_heel)
+ # Track between the ball centres, independently of the knee rocker.
  lower_pin=joint('Achilles lower.'+side,local_heel,foot)
- rocker('Ankle rocker',lower_pin,'TRACK_NEGATIVE_Z')
+ ankle_rocker=rocker('Ankle rocker',lower_pin,'TRACK_Z')
  ring(pin,'Achilles | Bush',-.0103,.0103,.011,D,.0088)
- for origin,target in [(upper_pin,lower_pin),(lower_pin,upper_pin)]:
-  J=joint('Achilles drive.'+side,origin.location,origin)
-  if origin==upper_pin:piston_eye('Achilles',J,target,.017,.031,.015,shared=True)
-  else:piston_eye('Heel rocker',J,target,.018,.025,.0103,rod_side=True)
-  def tip(d):return origin.location+V((0,0,d))
-  if origin==upper_pin:
-   rod('Achilles sleeve',tip(.03),tip(.15),.018,A)
-   for d,ma in [(.03,H),(.13,D),(.145,H)]:
-    rod('Achilles gland',tip(d),tip(d+.007),.0195,ma,edge=.0008)
-  else:rod('Achilles shaft',tip(.023),tip(.152),.0095,H)
+ upper_pin=achilles_upper(pin,ankle_rocker,side)
+ J=joint('Achilles drive.'+side,upper_pin.location,upper_pin)
+ achilles_barrel(upper_pin.location,lower_pin)
+ J=joint('Achilles drive.'+side,local_heel,lower_pin)
+ heel_stud(local_heel,upper_pin)
+ rod('Achilles shaft',local_heel+V((0,0,.023)),local_heel+V((0,0,.152)),.0095,H)
  arm.parent.rotation_euler.x=s*.095
  # Let the launcher clear the thigh in the relaxed pose.
  fore.rotation_euler.x=-.29 if side=='L' else -.09
@@ -4242,7 +4482,505 @@ def soften_lower_flanks(chest):
  me.normals_split_custom_set(normals)
  me.update()
 soften_lower_flanks(chest)
-b.ops.wm.save_as_mainfile(filepath=out+'/Kestrel.blend')
+def fit_backpack():
+ # Keep the seal profile and the 2 mm housing recesses intact. Flatten
+ # only the high spot under the carrier to leave stock under its centre.
+ objects=b.data.objects
+ travel=.020
+ def relief(y):
+  return .88*max(0,y-.092)
+ chest=objects['Rib cage | Fitted sternum']
+ carrier=objects['Dorsal | Carrier']
+ for obj in (chest,carrier):
+  for vtx in obj.data.vertices:
+   y=(obj.matrix_world@vtx.co).y
+   if obj==carrier and y>.116:
+    vtx.co.y-=travel
+   else:
+    vtx.co.y-=relief(y)
+  obj.data.update()
+ from mathutils.bvhtree import BVHTree
+ hull=BVHTree.FromPolygons([v.co for v in chest.data.vertices],[f.vertices[:] for f in chest.data.polygons])
+ # Seat the underside against the new surface even across long triangles.
+ for vtx in carrier.data.vertices:
+  p=carrier.matrix_world@vtx.co
+  if p.y>.096:continue
+  contact=hull.ray_cast(V((p.x,.2,p.z))-chest.location,V((0,-1,0)))[0]
+  if contact is None:raise ValueError('Carrier missed the torso')
+  vtx.co.y+=min(0,contact.y+chest.location.y-.0004-p.y)
+ # Weld the near-coincident cut at the right radiator pocket.
+ import bmesh
+ bm=bmesh.new()
+ bm.from_mesh(carrier.data)
+ corner=[v for v in bm.verts if (carrier.matrix_world@v.co-V((.14201,.11928-travel,1.3425))).length<.00005]
+ if len(corner)>1:
+  bmesh.ops.remove_doubles(bm,verts=corner,dist=.000004)
+  if any(not e.is_manifold for e in bm.edges):raise ValueError('Open carrier')
+  bm.to_mesh(carrier.data)
+ bm.free()
+ carrier.data.update()
+ seal=objects['Dorsal | Carrier seal']
+ count=len(seal.data.vertices)//len(seal_profile)
+ for vtx in seal.data.vertices:
+  rise=seal_profile[vtx.index//count][1]
+  point=seal.matrix_world@vtx.co
+  contact,normal,_,_=hull.ray_cast(V((point.x,.2,point.z))-chest.location,V((0,-1,0)))
+  if contact is None:raise ValueError('Seal missed the torso')
+  # Retain the lower lip's existing extra clearance during spine flexion.
+  blend=min(1,max(0,(point.z-1.203)/.028))
+  target=contact.y+chest.location.y+.001*(-5 if rise<0 else rise)
+  vtx.co.y+=blend*(target-point.y)+.00025
+ seal.data.update()
+ for obj in b.context.scene.objects:
+  if obj.name.startswith(('Dorsal power spine','Scapular radiator','Coolant ')):
+   obj.location.y-=travel
+ b.context.view_layer.update()
+fit_backpack()
+
+def fair_shoulder_pockets(chest):
+ from mathutils import Vector as V
+ me=chest.data
+ normals=[n.vector.copy() for n in me.corner_normals]
+ saved={tuple(f.vertices):[normals[i] for i in f.loop_indices] for f in me.polygons}
+ # Continue the vertical pocket walls to the top return. Limit the
+ # change to the rubber between the hinge and the armor reveals.
+ for v in me.vertices:
+  x,y,z=(chest.matrix_world@v.co)*1000
+  if abs(x)<118.9 or not 1435<z<1480:continue
+  front=y<0
+  shift=(8 if front else 2)*min((z-1435)/24,(1480-z)/21)
+  r=abs(y)+shift
+  fade=min(1,max(0,(r-33)/13),max(0,(64-r)/16))
+  if front and 1459<z<1463 and abs(x)>130 and 38<-y<41:
+   shift=48+y
+   fade=1
+  if not front and y>46 and abs(x)>160 and 1450<z<1452:
+   shift+=min(1.6,max(0,y+(z-1435)/12-48)*1.45)
+  v.co.y+=(-1 if front else 1)*shift*fade*.001
+ me.update()
+ import bmesh
+ bm=bmesh.new()
+ bm.from_mesh(me)
+ bm.normal_update()
+ # Merge the redundant split at the former wall bend.
+ edges=[]
+ for e in bm.edges:
+  p,q=[(chest.matrix_world@v.co)*1000 for v in e.verts]
+  if abs(p.x-q.x)>45 and all(abs(v.z-1435)<.01 and abs(abs(v.y)-48)<.01 for v in (p,q)):
+   edges.append(e)
+ if len(edges)!=4:raise ValueError('Unexpected shoulder pocket layout')
+ bmesh.ops.dissolve_edges(bm,edges=edges,use_verts=False)
+ bm.normal_update()
+ caps=[f for f in bm.faces if len(f.verts)>4 and f.normal.z>.75 and (chest.matrix_world@f.calc_center_median()).z>1.45 and any(abs(abs((chest.matrix_world@v.co).y)-.048)<.00001 for v in f.verts)]
+ bmesh.ops.triangulate(bm,faces=caps,ngon_method='BEAUTY')
+ bm.to_mesh(me);bm.free()
+ me.update()
+ normals=[n.vector.copy() for n in me.corner_normals]
+ for f in me.polygons:
+  original=saved.get(tuple(f.vertices))
+  if original:
+   for i,n in zip(f.loop_indices,original):normals[i]=n
+ pts=[(chest.matrix_world@v.co)*1000 for v in me.vertices]
+ for f in me.polygons:
+  x,y,z=(chest.matrix_world@f.center)*1000
+  if f.material_index or abs(x)<115 or z<1270 or z>1476 or abs(y)>95:continue
+  n=f.normal
+  wall=abs(x)<120.01 and abs(y)<48.01 and z>=1348.9
+  wall|=abs(y)<=48.01 and 1348.99<=z<1459 and (abs(n.y)>.87 or n.z>.95)
+  if wall or (abs(y)<48.01 and z>=1459 and abs(n.y)>.8):
+   for i in f.loop_indices:normals[i]=n.copy()
+   continue
+  if n.x*x<.45*abs(x) or n.z>.75:continue
+  for i in f.loop_indices:
+   a,h,l=pts[me.loops[i].vertex_index]
+   if abs(a)<125 or abs(h)>89 or l<1309 or l>1452:continue
+   side=1 if a>0 else -1
+   if z<1404:
+    slope=-.36 if l>1311 else -.43
+   else:slope=.19
+   q=V((side,(1 if h>0 else -1)*(.008 if h>0 else .006)*abs(h),slope)).normalized()
+   weight=min(1,max(0,(89-abs(h))/24))
+   if normals[i].dot(n)<.80:weight=1
+   normals[i]=normals[i].lerp(q,weight).normalized()
+ me.normals_split_custom_set(normals)
+ me.update()
+fair_shoulder_pockets(chest)
+def round_socket(chest):
+ from mathutils import Vector as V
+ me=chest.data
+ normals=[n.vector.copy() for n in me.corner_normals]
+ coords=[chest.matrix_world@v.co*1000 for v in me.vertices]
+ # Expand the existing 1 mm pocket fillets in world millimetres.
+ # Keep the exterior normals at the rim and tighten the radius near the hinge.
+ inner={}
+ lip=set()
+ for i,p in enumerate(coords):
+  x,y,z=abs(p.x),abs(p.y),p.z
+  if x<118.99 or y>48.01 or not 1348.99<=z<=1459.01:continue
+  dx,dy,dz=x-119,48-y,z-1349
+  if sum(t<1.01 for t in (dx,dy,dz))<2:continue
+  if x>126 and not (156<x<160 and dz<1.01):continue
+  if x<126 and dx>1.01:continue
+  sx=1 if p.x>0 else -1
+  sy=1 if p.y>0 else -1
+  if x>156:lip.add(i)
+  radius=4.5 if z<1436 else 3
+  u,v,w=[max(0,1-a) for a in (dx,dy,dz)]
+  n=V((sx*u,-sy*v,w)).normalized()
+  shift=V((sx*dx if dx<1.01 else 0,-sy*dy if dy<1.01 else 0,dz if dz<1.01 else 0))*(radius-1)
+  if i in lip:
+   shift.x=sx*(.36*shift.z-.21*sy*shift.y)
+  me.vertices[i].co+=shift*.001
+  inner[i]=n
+ if len(inner)!=94 or len(lip)!=16:raise ValueError('Unexpected shoulder fillet topology')
+ me.update()
+ for f in me.polygons:
+  for j in f.loop_indices:
+   i=me.loops[j].vertex_index
+   if i in inner and (i not in lip or abs(f.normal.x)<.5):
+    f.use_smooth=True
+    normals[j]=inner[i]
+ me.normals_split_custom_set(normals)
+ me.update()
+round_socket(chest)
+def smooth_rear_shoulders(chest):
+ from mathutils import Vector as V
+ me=chest.data
+ ns=[n.vector.copy() for n in me.corner_normals]
+ points=[chest.matrix_world@v.co*1000 for v in me.vertices]
+ # Follow the three bevel segments from the sloping crown to the side.
+ down={}
+ for e in me.edges:
+  a,b=e.vertices
+  if points[a].z<points[b].z:a,b=b,a
+  d=points[a]-points[b]
+  if .10<d.z<.32 and .04<abs(d.x)<.3 and abs(d.y)<.1:down[a]=b
+ strip={}
+ for i,p in enumerate(points):
+  if not (113<abs(p.x)<171 and 48.1<p.y<88 and 1448<p.z<1452):continue
+  chain=[i]
+  for _ in range(3):
+   if chain[-1] in down:chain.append(down[chain[-1]])
+  if len(chain)==4:strip.update({k:j/3 for j,k in enumerate(chain)})
+ def profile(y,rows):
+  for (a,u),(b,v) in zip(rows,rows[1:]):
+   if y<=b:return V(u).lerp(V(v),max(0,(y-a)/(b-a))).normalized()
+  return V(rows[-1][1]).normalized()
+ for f in me.polygons:
+  for j in f.loop_indices:
+   i=me.loops[j].vertex_index
+   x,y,z=points[i]
+   if abs(x)<92 or y<39 or z<1447 or y>88 or f.normal.z<.03:continue
+   if abs(y-48)<.01 and 1450.95<z<1452 and abs(x)>169:
+    t=0 if z>1451.55 else 1/3 if z>1451.35 else 2/3 if z>1451.1 else 1
+   elif i in strip:t=strip[i]
+   elif z>1452 and f.normal.z>.65 and z<1479.99:t=0
+   else:continue
+   # The crown flattens towards the neck. Match the rolled edge to both surfaces.
+   outer=profile(y,[(48,(.37,.26,.89)),(58,(.35,.4,.85)),(71,(.34,.54,.77)),(82,(.29,.71,.64)),(88,(.25,.81,.53))])
+   neck=profile(y,[(40,(.4,.13,.91)),(51,(.4,.23,.89)),(60,(.4,.33,.85)),(74,(.37,.53,.76))])
+   top=outer.lerp(neck,min(1,max(0,(z-1452)/28)))
+   side=profile(y,[(48,(.92,.35,.17)),(57,(.86,.48,.18)),(71,(.68,.71,.2)),(82,(.43,.87,.23)),(88,(.29,.94,.17))])
+   q=top.lerp(side,t).normalized()
+   if x<0:q.x=-q.x
+   ns[j]=q
+ me.normals_split_custom_set(ns)
+ me.update()
+smooth_rear_shoulders(chest)
+def roll_shoulder_rims(o):
+ import bmesh
+ from mathutils import Vector as V
+ me=o.data
+ bm=bmesh.new()
+ bm.from_mesh(me)
+ bm.normal_update()
+ def pos(v):return (o.matrix_world@v.co)*1000
+ def rim(v):
+  x,y,z=pos(v)
+  return abs(x)>150 and 1348.99<=z<=1459.01 and abs(y)<48.01 and (abs(y)>47.99 or z<1349.01 or (abs(y)>43.4 and z<1353.6))
+ edges=[e for e in bm.edges if all(rim(v) for v in e.verts) and e.calc_face_angle(0)>.45]
+ walls={f for e in edges for f in e.link_faces if abs(f.normal.x)<.01}
+ if len(walls)!=18:raise ValueError('Unexpected socket wall layout')
+ # Preserve custom shading on both sides of the new strip.
+ old=[n.vector.copy() for n in me.corner_normals]
+ saved={f:{v:old[j] for v,j in zip(f.verts,me.polygons[f.index].loop_indices)} for f in bm.faces}
+ rows={}
+ normals={}
+ # (depth, rise) in mm. Ease the roundover back into the flat recess.
+ profile=[(0,0),(-.12,.55),(-.08,1.05),(.12,1.53),(.49,1.92),(.98,2.16),(1.55,2.24),(2.4,2.2),(4.5,1.78),(8,.77),(10.5,.2),(13,0)]
+ for v in sorted({v for e in edges for v in e.verts},key=lambda v:v.index):
+  x,y,z=pos(v)
+  sx=1 if x>0 else -1
+  inward=V((-sx,0,0))
+  wall=V((0,-max(0,abs(y)-43.5)*(1 if y>0 else -1),max(0,1353.5-z))).normalized()
+  end=sum(e in edges for e in v.link_edges)==1
+  scale=0 if end else min(1,(1455.3-z)/12)
+  rows[v]=[v]
+  if end:
+   rows[v]=[v]*len(profile)
+   continue
+  outside=next(saved[f][v] for f in v.link_faces if f not in walls and f in saved and any(e in edges for e in f.edges))
+  for k,(depth,rise) in enumerate(profile[1:],1):
+   w=bm.verts.new(v.co+(depth*inward+rise*wall)*(.001*scale),v)
+   rows[v].append(w)
+   a,h=profile[k-1]
+   c,g=profile[min(k+1,len(profile)-1)]
+   normals[w]=(wall*(c-a)+(outside-wall*outside.dot(wall))*(g-h)).normalized() if k<len(profile)-1 else wall
+  normals[v]=outside
+ strips=[]
+ for e in edges:
+  loop=next(l for l in e.link_loops if l.face in walls)
+  p,q=loop.vert,loop.link_loop_next.vert
+  for k in range(len(profile)-1):
+   strips.append(list(dict.fromkeys([rows[p][k],rows[q][k],rows[q][k+1],rows[p][k+1]])))
+ for f in sorted(walls,key=lambda f:f.index):
+  ns={rows[v][-1] if v in rows else v:n for v,n in saved.pop(f).items()}
+  face=bm.faces.new(list(ns))
+  face.smooth=True
+  saved[face]=ns
+ for vs in strips:
+  face=bm.faces.new(vs)
+  face.smooth=True
+  face.normal_update()
+  saved[face]={v:normals.get(v,face.normal.copy()) for v in vs}
+ bmesh.ops.delete(bm,geom=list(walls),context='FACES')
+ bm.normal_update()
+ if any(not e.is_manifold for e in bm.edges):raise ValueError('Open rim')
+ ns=[saved[f][v] for f in bm.faces for v in f.verts]
+ bm.to_mesh(me)
+ bm.free()
+ me.update()
+ me.normals_split_custom_set(ns)
+ me.update()
+rim_start=len(chest.data.vertices)
+roll_shoulder_rims(chest)
+def fair_socket_returns(o):
+ from mathutils import Vector as V
+ me=o.data
+ ns=[n.vector.copy() for n in me.corner_normals]
+ pts=[(o.matrix_world@v.co)*1000 for v in me.vertices]
+ # Project each bottom corner onto the neighboring panel. Carry the
+ # correction across its entire rolled section to preserve the radius.
+ links={}
+ for e in me.edges:
+  a,b=e.vertices
+  links.setdefault(a,[]).append(b)
+  links.setdefault(b,[]).append(a)
+ count=0
+ for f in me.polygons:
+  if len(f.vertices) not in (8,9):continue
+  panel=[pts[i] for i in f.vertices if abs(pts[i].x)>140 and (1309<pts[i].z<1312 or 1375<pts[i].z<1376)]
+  if len(panel)!=3:continue
+  a,b,c=panel
+  n=(b-a).cross(c-a).normalized()
+  for i in f.vertices:
+   p=pts[i]
+   if not (156<abs(p.x)<160 and 43.4<abs(p.y)<48.01 and 1348.99<p.z<1353.51):continue
+   first,=[j for j in links[i] if abs((pts[j]-p).length-.563)<.005]
+   assert abs((pts[first+10]-p).length-13)<.01
+   shift=(a-p).dot(n)/n.x
+   for k in [i,*range(first,first+11)]:me.vertices[k].co.x+=shift*.001
+   count+=1
+ if count!=16:raise ValueError('Unexpected lower shoulder topology')
+ # Keep the tangent at the back wall inside the three millimetre arc.
+ for v,p in zip(me.vertices,pts):
+  if abs(abs(p.x)-119)<.01 and -47<p.y<-46.9 and 1458.6<p.z<1459:
+   v.co.y+=(-45-p.y)*.001
+   p.y=-45
+ me.update()
+ for f in me.polygons:
+  x,y,z=(o.matrix_world@f.center)*1000
+  if not (118.9<abs(x)<151 and 35<abs(y)<48.1 and 1435<z<1474 and abs(f.normal.y)>.1):continue
+  upper=z>1459
+  for j in f.loop_indices:
+   p=pts[me.loops[j].vertex_index]
+   if p.z<1458.6:continue
+   r=1 if p.z>1470 else 3
+   u=max(0,min(1,1-(abs(p.x)-119)/r))
+   slope=(.73 if y<0 else .32) if upper else 0
+   side=V((0,1 if y<0 else -1,-slope)).normalized()
+   ns[j]=side*((1-u*u)**.5)+V((u if x>0 else -u,0,0))
+ me.normals_split_custom_set(ns)
+ me.update()
+fair_socket_returns(chest)
+def blend_shoulder_fold(o):
+ from mathutils import Vector as V
+ me=o.data
+ pts=[(o.matrix_world@v.co)*1000 for v in me.vertices]
+ ns=[n.vector.copy() for n in me.corner_normals]
+ loops={}
+ for j,l in enumerate(me.loops):loops.setdefault(l.vertex_index,[]).append(j)
+ links={}
+ for a,b in (e.vertices for e in me.edges):
+  links.setdefault(a,[]).append(b)
+  links.setdefault(b,[]).append(a)
+ # Group the short bevel runs crossing the torso fold by lateral position.
+ for sx in (-1,1):
+  ids=sorted((i for i,(x,y,z) in enumerate(pts) if sx*x>150 and (abs(y)>49 or sx*x>175) and 1399<z<1405 and 47.99<=abs(y)<88),key=lambda i:pts[i].y)
+  runs=[]
+  for i in ids:
+   if not runs or pts[i].y-pts[runs[-1][0]].y>.15:runs.append([])
+   runs[-1].append(i)
+  for run in runs:
+   run.sort(key=lambda i:pts[i].z)
+   low,high=run[0],run[-1]
+   y=pts[low].y
+   at_rim=abs(abs(y)-48)<.01
+   assert len(run)==(7 if at_rim else 4)
+   lo=min((ns[j] for j in loops[low]),key=lambda n:n.z)
+   hi=max((ns[j] for j in loops[high]),key=lambda n:n.z)
+   # Broaden the fold near the opening, fading out before the armor.
+   width=2.0*min(1,max(0,(76-abs(y))/16))
+   for i in run:
+    t=(pts[i].z-pts[low].z)/(pts[high].z-pts[low].z)
+    n=lo.lerp(hi,t).normalized()
+    delta=V((sx*(-.18+.36*t-.275*t*t),0,t-.5))*width*.001
+    me.vertices[i].co+=delta
+    for j in loops[i]:ns[j]=n
+    if not at_rim:continue
+    # Continue the same fold through the rolled section, with a
+    # common tangent at the shared edge and a flat inner wall.
+    first,=[k for k in links[i] if abs((pts[k]-pts[i]).length-.563)<.005]
+    wall=V((0,1 if y<0 else -1,0))
+    for k in range(first,first+11):
+     me.vertices[k].co+=delta
+     old=ns[loops[k][0]]
+     q=(wall*old.y*wall.y+V((n.x,0,n.z)).normalized()*max(0,1-old.y**2)**.5).normalized()
+     for j in loops[k]:ns[j]=q
+ me.update()
+ me.normals_split_custom_set(ns)
+ me.update()
+blend_shoulder_fold(chest)
+def soften_inner_walls(o,start):
+ import bmesh
+ from mathutils import Vector as V
+ me=o.data
+ bm=bmesh.new()
+ bm.from_mesh(me)
+ bm.normal_update()
+ def point(v):return o.matrix_world@v.co*1000
+ def seam(v):
+  x,y,z=point(v)
+  return 118.99<=abs(x)<153 and 44.9<abs(y)<48.01 and 1458.6<z<1459.1
+ edges=[e for e in bm.edges if all(seam(v) for v in e.verts)]
+ assert len(edges)==16
+ old=[n.vector.copy() for n in me.corner_normals]
+ # Beyond the crown of the rim, blend into the planar wall without
+ # carrying the torso crease across the recessed side of the rubber.
+ loops={}
+ for j,l in enumerate(me.loops):loops.setdefault(l.vertex_index,[]).append(j)
+ bm.verts.ensure_lookup_table()
+ assert (len(me.vertices)-start)%11==0
+ for first in range(start,len(me.vertices),11):
+  x,y,z=point(bm.verts[first])
+  if abs(abs(y)-47.45)>.01 and not (47.44<abs(y)<48 and z>1443):continue
+  wall=V((0,-1 if y>0 else 1,0))
+  for k in range(4,11):
+   for j in loops[first+k]:
+    old[j]=old[j].lerp(wall,.32 if k==4 else 1).normalized()
+ saved={f:{v:old[j] for v,j in zip(f.verts,me.polygons[f.index].loop_indices)} for f in bm.faces}
+ # Sweep a quadratic fillet across each return, fading it out at the rim.
+ remove=[]
+ back={}
+ for sx in (-1,1):
+  for sy in (-1,1):
+   chain=sorted({v for e in edges for v in e.verts if point(v).x*sx>0 and point(v).y*sy>0},key=lambda v:abs(point(v).x))
+   assert len(chain)==5
+   tip=chain[-1]
+   rows={}
+   shade={}
+   for v in chain[:-1]:
+    p=point(v)
+    bottom,=[e.other_vert(v) for e in v.link_edges if abs(point(e.other_vert(v)).z-1435)<.3]
+    top,=[e.other_vert(v) for e in v.link_edges if point(e.other_vert(v)).z>1472]
+    a=v.co.lerp(bottom.co,3.2/24)
+    b=v.co.lerp(top.co,3.2/14.5)
+    u=max(0,min(1,1-(abs(p.x)-119)/3))
+    low=V((sx*u,-sy*(1-u*u)**.5,0))
+    high=V((0,-sy,-(.73 if sy<0 else .32))).normalized()*(1-u*u)**.5+V((sx*u,0,0))
+    rows[v]=[]
+    for k in range(7):
+     t=k/6
+     w=bm.verts.new(a*(1-t)**2+v.co*(2*t*(1-t))+b*t*t,v)
+     rows[v].append(w)
+     shade[w]=low.lerp(high,t).normalized()
+   rows[tip]=[tip]*7
+   shade[tip]=V((0,-sy,0))
+   def add(verts,norms):
+    face=bm.faces.new(list(dict.fromkeys(verts)))
+    face.smooth=True
+    saved[face]=norms
+   for v,w in zip(chain,chain[1:]):
+    edge=bm.edges.get((v,w))
+    for f in list(edge.link_faces):
+     upper=point(max(f.verts,key=lambda a:point(a).z)).z>1460
+     idx=-1 if upper else 0
+     vs=[rows[a][idx] if a in rows else a for a in f.verts]
+     add(vs,{q:shade[q] if q in shade else saved[f][a] for q,a in zip(vs,f.verts)})
+     remove.append(f)
+     if not upper:
+      order=list(f.verts)
+      reverse=order[(order.index(v)+1)%len(order)]==w
+    for k in range(6):
+     vs=[rows[v][k],rows[w][k],rows[w][k+1],rows[v][k+1]]
+     add(vs[::-1] if reverse else vs,shade)
+   # The inner end of each return meets the common flat back wall.
+   for f in chain[0].link_faces:
+    if f not in remove:
+     back.setdefault(f,{})[chain[0]]=rows[chain[0]]
+ for f,ends in back.items():
+  vs=[]
+  ns={}
+  for loop in f.loops:
+   v=loop.vert
+   if v in ends:
+    value=ends[v]
+    seq=value if point(loop.link_loop_next.vert).z>1460 else value[::-1]
+    vs.extend(seq)
+    for q in seq:ns[q]=V((1 if point(q).x>0 else -1,0,0))
+   else:
+    vs.append(v)
+    ns[v]=saved[f][v]
+  add(vs,ns)
+  remove.append(f)
+ bmesh.ops.delete(bm,geom=remove,context='FACES')
+ bm.normal_update()
+ assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
+ ns=[saved[f][v] for f in bm.faces for v in f.verts]
+ bm.to_mesh(me)
+ bm.free()
+ me.update()
+ me.normals_split_custom_set(ns)
+ me.update()
+soften_inner_walls(chest,rim_start)
+def blend_sternum_sides(o):
+ from mathutils import Vector as V
+ me=o.data
+ pts=[o.matrix_world@v.co*1000 for v in me.vertices]
+ ns=[n.vector.copy() for n in me.corner_normals]
+ # Trace the exposed rubber panel across the long triangles from
+ # the chest reveal to the socket, excluding the seal's bevels.
+ border=set()
+ for e in me.edges:
+  i,j=sorted(e.vertices,key=lambda k:pts[k].y)
+  a,h=pts[i],pts[j]
+  if (-88<a.y<-77 and -56<h.y<-48 and 1374<a.z<1401.6 and
+      1375<h.z<1402 and abs(a.x)>155 and abs(h.x)>165):
+   border.add(i)
+   border.add(j)
+ for j,l in enumerate(me.loops):
+  if l.vertex_index not in border:continue
+  x,y,z=pts[l.vertex_index]
+  field=V((1 if x>0 else -1,.005*y-.048,-.36)).normalized()
+  if ns[j].dot(field)>.965:ns[j]=field
+ me.normals_split_custom_set(ns)
+ me.update()
+blend_sternum_sides(chest)
+runpy.run_path(str(Path(out)/'finishes.py'))
+runpy.run_path(str(Path(out)/'RibSealStudy'/'seals.py'))
+runpy.run_path(str(Path(out)/'ThenarStudy'/'build.py'))
+runpy.run_path(str(Path(out)/'FingerRollStudy'/'build.py'))
+b.ops.wm.save_as_mainfile(filepath=out+'/Kestrel.blend',compress=True)
 b.ops.object.mode_set(mode='OBJECT')
 for link in rig_links:link.mute=True
 b.context.view_layer.update()

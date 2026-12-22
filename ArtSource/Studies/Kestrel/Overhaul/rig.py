@@ -10,7 +10,7 @@ def install_limits(rig):
         lift, spread = ((-90, 0), (-40, 0)) if side == '.L' else ((0, 90), (0, 40))
         bend = degrees(.29 if side == '.L' else .09)
         for name, axis, (lo, hi) in [
-            ('ShoulderLift', 'Y', lift), ('Elbow', 'X', (bend-78, bend)),
+            ('ShoulderLift', 'Y', lift), ('Elbow', 'X', (bend-78, bend+29)),
             ('Hip', 'X', (-90, 40)), ('HipSpread', 'Y', spread),
             ('ThighRoll', 'Z', (-15, 15)), ('Knee', 'X', (0, 90)),
             ('AnkleBank', 'Y', (-15, 15)), ('Ankle', 'X', (-20, 20)), ('ForearmRoll','Z',(-80,80)),

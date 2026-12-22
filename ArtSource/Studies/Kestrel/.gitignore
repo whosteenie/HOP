@@ -20,3 +20,16 @@ History/
 !/Overhaul/CompactMountStudy/CompactWaist.png
 !/Overhaul/Showcase/*.png
 !/Overhaul/SealStudy/*Seal.png
+
+__pycache__/
+!/Overhaul/Showcase/Series02/[0-9][0-9]_*.png
+!/Overhaul/Showcase/Series02/Series02.png
+!/Overhaul/ExposedStudy/*.png
+!/Overhaul/ThenarStudy/PalmPads.png
+!/Overhaul/ThenarStudy/PalmEdge.png
+!/Overhaul/ThenarStudy/Extended.png
+!/Overhaul/FingerRollStudy/PoseTests/*.png
+!/Overhaul/FingerRollStudy/Parallel.png
+!/Overhaul/FingerRollStudy/Rolled.png
+!/Overhaul/RibSealStudy/Front.png
+!/Overhaul/RibSealStudy/Rear.png

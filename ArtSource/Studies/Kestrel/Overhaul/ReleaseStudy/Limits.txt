@@ -1,0 +1,99 @@
+# Kestrel | Coil and release
+
+24 fps / 96 frames. Scrub the timeline or use Space. Numpad 0 toggles the animated camera.
+19–31   Hip flexion, knee bend, spine curl and both elbow bends at their stops.
+56–59   Straight elbows, open hands and upward gaze. Head and wrist angles are artistic choices.
+76–96   Suspended stretch. Stage hidden for the airborne pose.
+
+Select a bone in the Outliner. N > Item shows its rotation and limit switches.
+All stops are enabled. Unbounded axes have no formal rotation stop. Mechanical interference can still occur.
+The values below are local Euler degrees sampled on whole frames. The hips are the free root.
+
+Control                    Axis      Animated        Rotation stop
+Hips                        X    -40.0 to   4.0    Unbounded
+Hips                        Y     -0.0 to  -0.0    Unbounded
+Hips                        Z      0.0 to   0.0    Unbounded
+Spine                       X     -9.0 to  15.0     -10.0 to  15.0
+Spine                       Y     -0.0 to  -0.0      -8.3 to   8.3
+Spine                       Z      0.0 to   0.0     -15.0 to  15.0
+Chest                       X     -8.0 to  15.0     -10.0 to  15.0
+Chest                       Y     -0.0 to  -0.0      -8.3 to   8.3
+Chest                       Z      0.0 to   0.0     -15.0 to  15.0
+UpperChest                  X     -8.0 to  15.0     -10.0 to  15.0
+UpperChest                  Y     -0.0 to  -0.0      -8.3 to   8.3
+UpperChest                  Z      0.0 to   0.0     -15.0 to  15.0
+Head                        X    -29.0 to  21.0    Unbounded
+Head                        Y     -0.0 to  -0.0    Unbounded
+Head                        Z     -7.0 to  -7.0    Unbounded
+ShoulderLift.L              Y    -61.0 to -16.0     -90.0 to   0.0
+Shoulder.L                  X    -73.4 to   2.6    Unbounded
+BicepRoll.L                 Z     -4.0 to  11.0    Unbounded
+Elbow.L                     X    -61.4 to  45.6     -61.4 to  45.6
+ForearmRoll.L               Z     24.0 to  58.0     -80.0 to  80.0
+Wrist.L                     X      0.0 to   0.0    Unbounded
+Wrist.L                     Y     -9.0 to   6.0    Unbounded
+Wrist.L                     Z      0.0 to   0.0    Unbounded
+Opposition.L                X    -10.0 to  56.0     -12.0 to  62.0
+Thumb.1.L                   Y    -29.0 to  -1.0     -60.0 to   4.0
+Thumb.2.L                   Y      0.0 to  15.0     -34.0 to  20.0
+Thumb.3.L                   Y    -38.0 to  12.0     -46.0 to  20.0
+IndexSpread.L               X    -11.0 to   0.0     -12.0 to   2.0
+Index.1.L                   Y     -9.0 to  68.0    Unbounded
+Index.2.L                   Y    -34.0 to  64.0    Unbounded
+Index.3.L                   Y    -33.0 to  42.0    Unbounded
+MiddleSpread.L              X     -3.0 to   0.0      -4.0 to   3.0
+Middle.1.L                  Y    -14.0 to  62.0    Unbounded
+Middle.2.L                  Y    -36.0 to  62.0    Unbounded
+Middle.3.L                  Y    -33.0 to  43.0    Unbounded
+RingSpread.L                X      0.0 to   5.0      -3.0 to   6.0
+Ring.1.L                    Y    -19.0 to  60.0    Unbounded
+Ring.2.L                    Y    -38.0 to  61.0    Unbounded
+Ring.3.L                    Y    -33.0 to  42.0    Unbounded
+LittleSpread.L              X      0.0 to  13.0      -2.0 to  14.0
+Little.1.L                  Y    -24.0 to  52.0    Unbounded
+Little.2.L                  Y    -40.0 to  58.0    Unbounded
+Little.3.L                  Y    -33.0 to  38.0    Unbounded
+ShoulderLift.R              Y     16.0 to  61.0       0.0 to  90.0
+Shoulder.R                  X    -62.6 to  13.4    Unbounded
+BicepRoll.R                 Z    -11.0 to   4.0    Unbounded
+Elbow.R                     X    -72.8 to  34.2     -72.8 to  34.2
+ForearmRoll.R               Z    -58.0 to -24.0     -80.0 to  80.0
+Wrist.R                     X      0.0 to   0.0    Unbounded
+Wrist.R                     Y     -6.0 to   9.0    Unbounded
+Wrist.R                     Z      0.0 to   0.0    Unbounded
+Opposition.R                X    -10.0 to  56.0     -12.0 to  62.0
+Thumb.1.R                   Y      1.0 to  29.0      -4.0 to  60.0
+Thumb.2.R                   Y    -15.0 to   0.0     -20.0 to  34.0
+Thumb.3.R                   Y    -12.0 to  38.0     -20.0 to  46.0
+IndexSpread.R               X    -11.0 to   0.0     -12.0 to   2.0
+Index.1.R                   Y    -68.0 to   9.0    Unbounded
+Index.2.R                   Y    -64.0 to  34.0    Unbounded
+Index.3.R                   Y    -42.0 to  33.0    Unbounded
+MiddleSpread.R              X     -3.0 to   0.0      -4.0 to   3.0
+Middle.1.R                  Y    -62.0 to  14.0    Unbounded
+Middle.2.R                  Y    -62.0 to  36.0    Unbounded
+Middle.3.R                  Y    -43.0 to  33.0    Unbounded
+RingSpread.R                X      0.0 to   5.0      -3.0 to   6.0
+Ring.1.R                    Y    -60.0 to  19.0    Unbounded
+Ring.2.R                    Y    -61.0 to  38.0    Unbounded
+Ring.3.R                    Y    -42.0 to  33.0    Unbounded
+LittleSpread.R              X      0.0 to  13.0      -2.0 to  14.0
+Little.1.R                  Y    -52.0 to  24.0    Unbounded
+Little.2.R                  Y    -58.0 to  40.0    Unbounded
+Little.3.R                  Y    -38.0 to  33.0    Unbounded
+Hip.L                       X    -90.0 to   2.0     -90.0 to  40.0
+HipSpread.L                 Y    -15.0 to   0.0     -40.0 to   0.0
+ThighRoll.L                 Z      0.0 to   7.0     -15.0 to  15.0
+Knee.L                      X      0.0 to  90.0       0.0 to  90.0
+Ankle collar.L              Z      0.0 to   0.0    Unbounded
+AnkleBank.L                 Y     -0.0 to  -0.0     -15.0 to  15.0
+Ankle.L                     X    -12.0 to  19.0     -20.0 to  20.0
+Forefoot.L                  X    -14.0 to   0.0     -35.0 to   0.0
+Hip.R                       X    -90.0 to   2.0     -90.0 to  40.0
+HipSpread.R                 Y      0.0 to  15.0       0.0 to  40.0
+ThighRoll.R                 Z     -7.0 to   0.0     -15.0 to  15.0
+Knee.R                      X      0.0 to  90.0       0.0 to  90.0
+Ankle collar.R              Z      0.0 to   0.0    Unbounded
+AnkleBank.R                 Y     -0.0 to  -0.0     -15.0 to  15.0
+Ankle.R                     X    -12.0 to  19.0     -20.0 to  20.0
+Forefoot.R                  X    -14.0 to   0.0     -35.0 to   0.0
