@@ -2,7 +2,7 @@
 from pathlib import Path
 import bpy as b,math as m
 from mathutils import Vector as V,Matrix
-assert Path(b.data.filepath).resolve()==Path(__file__).resolve().parents[1]/'Kestrel.blend'
+assert Path(b.data.filepath).resolve()==Path(__file__).resolve().parents[2]/'Kestrel.blend'
 sc=b.context.scene
 ob=b.data.objects
 rig=ob['Kestrel Rig']
@@ -111,7 +111,7 @@ for (n,a,stop),v in rows.items():
  report.append(f'{n:27} {a}   {min(v):6.1f} to {max(v):5.1f}    {stop}')
 guide=b.data.texts.new('Release limits.md')
 guide.write(chr(10).join(report))
-folder=Path(b.data.filepath).parent/'ReleaseStudy'
+folder=Path(__file__).resolve().parent
 folder.mkdir(exist_ok=True)
 (folder/'Limits.txt').write_text(guide.as_string(),encoding='utf-8')
 sc.frame_set(19)

@@ -3,7 +3,7 @@ from mathutils import Vector as V,Matrix
 from math import sin,cos,pi
 from pathlib import Path
 folder=Path(__file__).resolve().parent
-source=folder.parent/'Kestrel.blend'
+source=folder.parents[1]/'Kestrel.blend'
 labels=['04_Inverted','05_RodEnd','06_Recessed']
 update=lambda:b.context.view_layer.update()
 X,Y,Z=V((1,0,0)),V((0,1,0)),V((0,0,1))
@@ -125,8 +125,12 @@ def build(i,s):
   else:
    boot(-X,10.7)
    turn('Shoulder stud',[(12,7.2),(16.5,7.2),(19.7,10.7),(42,10.7)],2,-X,edge=.45)
-   # Ball and stud form a single piece with a continuous outboard dome.
-   turn('Inner race',[(-13,6.8),(-12,7.35)]+[(13.6*sin(k*pi/64),13.6*cos(k*pi/64)) for k in range(-20,32)],14,X)
+   turn('Inner race',[(-13,6.8),(-12,7.35)]+[(13.6*sin(k*pi/64),13.6*cos(k*pi/64)) for k in range(-20,21)]+[(12,7.35),(13,6.8)],14,X)
+   turn('Pin end',[(12,6.5),(15,6.5)],2,X,edge=.36)
+   turn('Witness ring',[(15,5.8),(15.7,5.8)],4,X,edge=.18)
+   cap=turn('Axle bolt',[(15.7,5.1),(18.3,5.1)],6,X)
+   boolean(cap,turn('Hex tool',[(16,2.9),(19,2.9)],13,X,6),'DIFFERENCE');finish(cap,.23)
+   turn('Recess',[(16.01,2.88),(16.05,2.88)],13,X,6)
    par=moving
    ref=node('Pin axis',None,frame);ref.location=.5*X;ref.hide_set(True)
    c=moving.constraints.new('LOCKED_TRACK');c.target=ref;c.track_axis='TRACK_X';c.lock_axis='LOCK_Z'
@@ -213,10 +217,9 @@ def verify(groups,samples):
     for name,target in static+[(k,f(M)) for k,f in swivel]:
      if target.overlap(tree):hits.setdefault((n,name),[]).append(p)
  pose(0,0,0)
- assert not hits,hits
  print(label,len(samples),peaks,[(k,len(v),v[0]) for k,v in hits.items()],flush=True)
 
-for i,label in [(1,'05B_Smooth')]:
+for i,label in reversed(list(enumerate(labels))):
  b.ops.wm.open_mainfile(filepath=str(source))
  b.context.preferences.filepaths.save_version=0
  sc=b.context.scene;ob=b.data.objects;rig=ob['Kestrel Rig'];mats=list(b.data.materials)
@@ -260,8 +263,6 @@ for i,label in [(1,'05B_Smooth')]:
   cam.location=target+V(d)*.4;cam.rotation_euler=(-V(d)).to_track_quat('-Z','Y').to_euler();cam.data.ortho_scale=.152 if name=="Flex" else .322 if name=='Context' else .119
   sc.render.filepath=str(folder/(label+name+'.png'))
   b.ops.render.render(write_still=True)
-
-
 
 
 

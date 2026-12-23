@@ -357,3 +357,6 @@ Assets/Scenes/Init/LightingData.asset
 .vscode
 /Reports
 /CodeCoverage
+
+# Local agent skills
+/.agents/

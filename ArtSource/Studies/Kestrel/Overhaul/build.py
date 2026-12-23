@@ -4263,7 +4263,7 @@ for o in C.objects:o.hide_set(True)
 for a in b.context.screen.areas:
  if a.type=='VIEW_3D':
   sp=a.spaces.active;sp.shading.color_type='MATERIAL';sp.overlay.show_overlays=False;sp.region_3d.view_location=(0,0,.91);sp.region_3d.view_distance=2.9;sp.region_3d.view_rotation=cam.rotation_euler.to_quaternion();sp.region_3d.view_perspective='ORTHO'
-sc.render.filepath='//Kestrel.png'
+sc.render.filepath='//Previews/Kestrel.png'
 b.context.preferences.filepaths.save_version=0
 # Save pose controls in the main file. The batch camera studies below
 # still set their test angles directly on the original mechanical pivots.
@@ -4989,10 +4989,10 @@ def blend_sternum_sides(o):
  me.update()
 blend_sternum_sides(chest)
 runpy.run_path(str(Path(out)/'finishes.py'))
-runpy.run_path(str(Path(out)/'RibSealStudy'/'seals.py'))
-runpy.run_path(str(Path(out)/'ThenarStudy'/'build.py'))
-runpy.run_path(str(Path(out)/'FingerRollStudy'/'build.py'))
-runpy.run_path(str(Path(out)/'HipPlateStudy'/'Open'/'build.py'))
+runpy.run_path(str(Path(out)/'Studies'/'RibSealStudy'/'seals.py'))
+runpy.run_path(str(Path(out)/'Studies'/'ThenarStudy'/'build.py'))
+runpy.run_path(str(Path(out)/'Studies'/'FingerRollStudy'/'build.py'))
+runpy.run_path(str(Path(out)/'Studies'/'HipPlateStudy'/'Open'/'build.py'))
 b.ops.wm.save_as_mainfile(filepath=out+'/Kestrel.blend',compress=True)
 b.ops.object.mode_set(mode='OBJECT')
 for link in rig_links:link.mute=True
@@ -5050,7 +5050,7 @@ for name,pos,target,width in [('KneeWear',(.04,-2,.635),(0,-.11,.533),.478),('Kn
  photo_hand.parent.rotation_euler.x=-.72 if name=='Flex' else -.29
  shin.rotation_euler.x=m.radians(75) if name=='Bend' else 0
  cam.location=pos;aim(cam,target);cam.data.ortho_scale=width
- sc.render.filepath='//'+name+'.png'
+ sc.render.filepath='//Previews/'+name+'.png'
  sc.render.resolution_y=1200 if width<2 else 1680
  b.ops.render.render(write_still=True)
  for piece in isolated:piece.hide_render=False

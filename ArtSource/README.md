@@ -80,12 +80,12 @@ The scene includes its meshes and procedural materials. Rebuilding from the scri
 
 ## Kestrel
 
-[Current rig and compact mount comparison](Studies/Kestrel/Overhaul/README.md) ? [Showcase](Studies/Kestrel/Overhaul/README.md#showcase)
+[Current rig and compact mount comparison](Studies/Kestrel/Overhaul/README.md) · [Showcase](Studies/Kestrel/Overhaul/README.md#showcase)
 
 ### Original study
 
-![Kestrel player study](Studies/Kestrel/Kestrel.png)
+![Kestrel player study](Studies/Kestrel/Overhaul/Studies/Original/Kestrel.png)
 
-![Rear view](Studies/Kestrel/Rear.png)
+![Rear view](Studies/Kestrel/Overhaul/Studies/Original/Rear.png)
 
-[Blender scene](Studies/Kestrel/Kestrel.blend) · [Build script](Studies/Kestrel/build.py)
+[Blender scene](Studies/Kestrel/Overhaul/Studies/Original/Kestrel.blend) · [Build script](Studies/Kestrel/Overhaul/Studies/Original/build.py)

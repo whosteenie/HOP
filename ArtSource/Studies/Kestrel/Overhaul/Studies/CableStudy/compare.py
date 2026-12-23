@@ -54,6 +54,6 @@ def sheet(name,files,vertical):
  board.filepath_raw=b.path.abspath('//'+name+'.png')
  board.save()
 sheet('Deployed',['Line'+str(i)+'mm' for i in [1.2,4.36,10,20,40]],True)
-sheet('Spools',['../Overhaul/DrumWrap','DrumWrap'],False)
+sheet('Spools',['../../History/Previews/DrumWrap','DrumWrap'],False)
 
 

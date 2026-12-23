@@ -3,7 +3,7 @@ from mathutils import Vector as V,Matrix
 from math import sin,cos,pi
 from pathlib import Path
 folder=Path(__file__).resolve().parent
-source=folder.parent/'Kestrel.blend'
+source=folder.parents[1]/'Kestrel.blend'
 labels=['01_Billet','02_Threaded','03_Trunnion']
 update=lambda:b.context.view_layer.update()
 X,Y,Z=V((1,0,0)),V((0,1,0)),V((0,0,1))

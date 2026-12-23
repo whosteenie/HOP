@@ -8,8 +8,8 @@ import runpy
 folder=Path(__file__).resolve().parent
 standalone=__name__=='__main__'
 if standalone:
-    assert Path(b.data.filepath).resolve() in (folder.parent/'Kestrel.blend',folder.parent/'BeforeFingerRoll'/'Kestrel.blend')
-limit=runpy.run_path(str(folder.parent/'rig.py'))['limit']
+    assert Path(b.data.filepath).resolve() in (folder.parents[1]/'Kestrel.blend',folder.parents[1]/'History'/'Checkpoints'/'BeforeFingerRoll'/'Kestrel.blend')
+limit=runpy.run_path(str(folder.parents[1]/'rig.py'))['limit']
 rig=b.context.object
 layer=b.context.view_layer
 ob=b.data.objects
@@ -173,4 +173,4 @@ The stops constrain individual joints. They cannot prevent every collision in a 
 """+notes.as_string())
     b.ops.wm.save_as_mainfile(filepath=str(folder/'Kestrel.blend'),compress=True)
 else:
-    notes.from_string((folder.parent/'Posing.md').read_text(encoding='utf-8-sig'))
+    notes.from_string((folder.parents[1]/'Posing.md').read_text(encoding='utf-8-sig'))

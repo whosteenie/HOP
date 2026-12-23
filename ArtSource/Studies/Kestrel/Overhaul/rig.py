@@ -22,6 +22,57 @@ def install_limits(rig):
     for name in ('Spine','Chest','UpperChest'):
         for axis,lo,hi in [('X',-10,15),('Y',-25/3,25/3),('Z',-15,15)]:
             limit(rig,rig.pose.bones[name],axis,lo,hi)
+    install_travel_stops(rig)
+
+
+def install_travel_stops(rig):
+    """Complete the original rig's limits after the stance has been set."""
+    bones = rig.pose.bones
+    for axis, low, high in [('X', -29, 17), ('Y', -15, 15), ('Z', -65, 65)]:
+        limit(rig, bones['Head'], axis, low, high)
+    for side, sign in [('.L', 1), ('.R', -1)]:
+        for axis, angle in [('X', 30), ('Y', 40), ('Z', 15)]:
+            limit(rig, bones['Wrist'+side], axis, -angle, angle)
+        limit(rig, bones['BicepRoll'+side], 'Z', -80, 80)
+        limit(rig, bones['Ankle collar'+side], 'Z', -20, 20)
+
+        # The display stance offsets shoulder swing by about five degrees.
+        low = -160 - 5*sign
+        swing = limit(rig, bones['Shoulder'+side], 'X', low, 55-5*sign)
+        clearance_driver(rig, swing, 'min_x',
+                         [('lift', 'ShoulderLift'+side, 'Y')],
+                         f'{radians(low)} + 0.8*max(0, {-sign}*lift - {radians(25)})')
+        pitch = next(c for c in bones['Ankle'+side].constraints
+                     if c.type == 'LIMIT_ROTATION' and c.use_limit_x)
+        # Reduce positive pitch as the heel cylinder approaches the shin.
+        clearance_driver(rig, pitch, 'max_x',
+                         [('turn', 'Ankle collar'+side, 'Z'), ('bank', 'AnkleBank'+side, 'Y')],
+                         f'{radians(20)} - max(0, {sign}*(0.55*turn - 0.35*bank) - {radians(7)})')
+
+        # Straight hand offsets and measured clearances at each link.
+        for j, (digit, curls) in enumerate([
+                ('Index', (68, 65, 64)), ('Middle', (62, 63, 64)),
+                ('Ring', (61, 61, 64)), ('Little', (52, 58, 63))]):
+            straight = (-9-5*j, -34-2*j, -33)
+            for link, (lo, hi) in enumerate(zip(straight, curls), 1):
+                bone = bones[f'{digit}.{link}{side}']
+                limit(rig, bone, 'Y', *sorted((sign*lo, sign*hi)))
+
+
+def clearance_driver(rig, constraint, prop, inputs, expression):
+    driver = constraint.driver_add(prop).driver
+    driver.type = 'SCRIPTED'
+    for name, bone, axis in inputs:
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = 'TRANSFORMS'
+        target = variable.targets[0]
+        target.id = rig
+        target.bone_target = bone
+        target.transform_space = 'LOCAL_SPACE'
+        target.transform_type = 'ROT_'+axis
+        target.rotation_mode = 'XYZ'
+    driver.expression = expression
 
 def limit(rig,bone,axis,lo,hi):
     label = f'Limit {axis} {lo:.1f} to {hi:.1f}°'.replace('.0','')
@@ -40,6 +91,7 @@ def limit(rig,bone,axis,lo,hi):
     toggle.type = 'SINGLE_PROP'
     toggle.targets[0].id = rig
     toggle.targets[0].data_path = bone.path_from_id()+f'["{label}"]'
+    return stop
 
 def install_rig(folder):
     scene = bpy.context.scene

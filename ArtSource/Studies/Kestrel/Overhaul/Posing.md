@@ -48,6 +48,29 @@ Use the N panel for precise local angles. For a shortcut with the default Global
 
 ## Travel checks
 
+All 80 articulated controls have local stops on every unlocked rotation axis. Hips is the free root for moving and rotating the entire character. Angles are offsets from the saved stance. The checkbox shows the nominal range. For the current evaluated range, open Bone Constraints > Limit Rotation.
+
+| Control | Local angles in degrees |
+| --- | --- |
+| Head | X −29 to +17, Y ±15, Z ±65 |
+| Shoulder | X left −165 to +50, right −155 to +60 |
+| BicepRoll | Z ±80 |
+| Wrist | X ±30, Y ±40, Z ±15. Use ForearmRoll for larger twists. |
+| Ankle collar | Z ±20 |
+
+Two stops follow other joints. Beyond 25° of ShoulderLift, the forward swing shortens by 0.8° per degree of lift for helmet clearance. At full lift the forward stops are −113° left and −103° right. For maximum overhead reach, swing forward with less lift. Turning the toes outward while banking the foot can bring the heel cylinder against the shin. The positive Ankle X limit decreases from 20° to as little as 10.75° for clearance. Return the collar and bank to zero to recover full pitch.
+
+Finger hinge ranges below are local Y on the left. Negate both endpoints on the right. The first endpoint opens the finger to the saved wide pose. The second curls it toward the pads.
+
+| Digit | Base (.1) | Middle (.2) | Tip (.3) |
+| --- | --- | --- | --- |
+| Index | −9 to 68 | −34 to 65 | −33 to 64 |
+| Middle | −14 to 62 | −36 to 63 | −33 to 64 |
+| Ring | −19 to 61 | −38 to 61 | −33 to 64 |
+| Little | −24 to 52 | −40 to 58 | −33 to 63 |
+
+These are posing ranges. They use sampled mesh clearances, bellows folding, saved grips and practical limits for bearings with extra travel. The two moving stops approximate clearance in the saved stance. Check for contact again when turning the head toward a raised arm, crossing limbs or combining finger spread and roll.
+
 Select a pose bone and open N > Item > Custom Properties. Each limited joint has a checkbox showing its local axis and range in degrees. Uncheck to bypass that stop. Controls without a checkbox have no travel limits. The elbow stops allow 107 degrees of travel. Straighten Elbow.R to +34.16° or Elbow.L to +45.62° on local X. The intermediate sleeve slides automatically. Thigh roll is provisionally limited to 15 degrees either way. Use Alt+R to reset rotation before re-enabling a stop if you moved beyond it. There is no automatic collision prevention or foot planting. Test one hinge at a time, then combine rotations. Shoulder lift was sampled to 90°, hip spread to 40°, ankle bank to ±15° and ankle pitch to ±20°. Hip pitch was sampled from -90° forward to +40° back. For a raised knee, lift the arm clear, set Hip.L X to -90° and Knee.L X to +90°. Keep HipSpread.L Y at 0° initially. Treat -90° as the forward limit, since the fork contacts the hip cover beyond it. Stay around 90° or less at the knee for clearance. Check hand, grapple and thigh clearance separately when posing a wide stance.
 
 The original mechanical helpers are driven by the pose bones. Leave them alone. The rig is for Blender posing and does not include a Unity Humanoid Avatar or a baked export skeleton.

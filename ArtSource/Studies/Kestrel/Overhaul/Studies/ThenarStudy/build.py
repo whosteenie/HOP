@@ -8,13 +8,13 @@ from mathutils.bvhtree import BVHTree
 
 folder = Path(__file__).resolve().parent
 if __name__=='__main__':
-    assert Path(b.data.filepath).resolve() == folder.parent/'BeforeThenarStudy'/'Kestrel.blend'
+    assert Path(b.data.filepath).resolve() == folder.parents[1]/'History'/'Checkpoints'/'BeforeThenarStudy'/'Kestrel.blend'
 sc = b.context.scene
 ob = b.data.objects
 rig = ob['Kestrel Rig']
 layer = b.context.view_layer
 T = Matrix.Translation
-src = (folder.parent/'build.py').read_text(encoding='utf-8-sig')
+src = (folder.parents[1]/'build.py').read_text(encoding='utf-8-sig')
 # Only import mesh builders. Don't execute the main scene generator.
 for node in ast.parse(src).body:
     if isinstance(node, ast.FunctionDef) and node.name in ('obj','finish','mesh','form_part','rod','plate'):
@@ -22,7 +22,7 @@ for node in ast.parse(src).body:
 exec(src[src.index('def knuckle_line'):src.index('# Paired traction pads')])
 exec(src[src.index('def join_cheek'):src.index('def palm_fork')])
 from sys import path
-path.insert(0, str(folder.parent))
+path.insert(0, str(folder.parents[1]))
 from rig import limit
 
 def P(x,y,z):
@@ -597,5 +597,5 @@ layer.update()
 assert all(p.matrix_basis==Matrix.Identity(4) for p in rig.pose.bones)
 if __name__=='__main__':
     notes=b.data.texts['Posing.md']
-    notes.from_string((folder.parent/'Posing.md').read_text(encoding='utf-8-sig'))
+    notes.from_string((folder.parents[1]/'Posing.md').read_text(encoding='utf-8-sig'))
     b.ops.wm.save_as_mainfile(filepath=str(folder/'Kestrel.blend'),compress=True)
